@@ -14,7 +14,7 @@ TEST_DATASET = "TEST-PYTEST-0001"
 @pytest.fixture(scope="session")
 def conn():
     try:
-        connection = db.connect()
+        connection = db.connect(autocommit=True)  # each test step commits; teardown really deletes
     except psycopg.OperationalError as exc:
         pytest.skip(f"PostgreSQL not reachable: {exc}")
     bootstrap(connection)
