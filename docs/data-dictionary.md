@@ -66,3 +66,15 @@
 Fields present on every event: `EventID`, `Channel`, `Hostname`. Time is in
 `@timestamp` (ISO 8601, UTC) for 51,136 events and in `TimeCreated`
 (no zone, UTC) for the other 184.
+
+## Silver tables
+
+| Table | Grain | Rows | Key columns |
+|---|---|---:|---|
+| `silver.stg_events` | one row per bronze event | 51,320 | `raw_event_id`, `dataset_id`, `event_time`, `event_id`, `channel`, `log_source`, `host`, `host_fqdn`, `provider`, `payload` |
+| `silver.stg_logons` | logon attempt (4624, 4625) | 103 | `is_success`, `target_user`, `target_domain`, `user_key`, `is_machine_account`, `logon_type`, `logon_type_name`, `source_ip inet`, `source_port`, `source_workstation`, `auth_package`, `failure_status`, `failure_sub_status` |
+| `silver.stg_process_creations` | process start (4688, Sysmon 1) | 129 | `source`, `process_path`, `process_name`, `command_line`, `parent_process_path`, `parent_process_name`, `parent_command_line`, `user_key`, `process_id`, `integrity_level` |
+| `silver.stg_network_connections` | connection (Sysmon 3) | 328 | `process_name`, `user_key`, `protocol`, `is_outbound`, `source_ip`, `source_port`, `destination_ip`, `destination_port`, `destination_hostname`, `is_internal_destination` |
+
+All silver tables carry `raw_event_id` (primary key, traceable back to bronze),
+`dataset_id`, `event_time` and `host`.

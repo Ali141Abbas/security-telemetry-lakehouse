@@ -75,7 +75,7 @@ Storing the whole payload as `jsonb` keeps bronze schema-free, while silver
 pulls out typed columns. The only change made to the payload is removing NUL
 characters, which `jsonb` cannot store.
 
-## What bronze revealed (fixed in silver, Phase 2)
+## What bronze revealed, and how silver fixes it (Phase 2)
 
 These were found by profiling the real data, not assumed. The dashboard measures
 them live.
@@ -86,6 +86,23 @@ them live.
 | Inconsistent host names | 6 spellings for 4 hosts, e.g. `WORKSTATION5` vs `workstation5.theshire.local` | lower-case, strip the domain |
 | Channel casing | 383 events use `security` instead of `Security` | normalise to a lower-case `channel` |
 | Event IDs as numbers *and* strings | `EventID` is an integer in JSON, read as text from `jsonb` | cast once to `integer` |
+| Two logs for one process start | Security 4688 and Sysmon 1 both record most process starts, with different field names and hex vs decimal IDs | `stg_process_creations` unifies the shape; gold picks one row per start |
+| No source IP on local logons | `IpAddress = "-"` on all 7 failed logons | stored as NULL `inet`; detection falls back to host |
+
+## Silver design decisions
+
+**One file per table, `CREATE TABLE AS SELECT`.** Each model drops and rebuilds its
+table, so a run is always a clean rebuild from bronze. The files are already
+shaped like dbt models.
+
+**Number = run order.** `run_sql.py` sorts by the numeric prefix across folders,
+so dependencies are explicit in the file name.
+
+**One transaction per file.** A broken model stops the run and leaves every
+earlier table intact.
+
+**Typed columns.** IPs are `inet` (so `<<= '10.0.0.0/8'` works for internal
+vs external), times are `timestamptz`, and IDs are integers.
 
 ## Where it runs
 

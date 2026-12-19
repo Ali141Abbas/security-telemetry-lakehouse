@@ -75,6 +75,7 @@ sel = catalog[catalog.dataset_id.isin(ids)]
 head = cached(q.headline)(ids)
 audit = cached(q.load_stats)(ids)
 qf = cached(q.quality_findings)(ids)
+silver = cached(q.silver_status)(ids) if cached(q.silver_ready)() else None
 
 # --------------------------------------------------------------------------- hero
 html(f"""
@@ -87,8 +88,8 @@ html(f"""
   </div>
 </div>
 <div style="margin:10px 0 4px">
-  <span class="pill"><span class="dot"></span>Bronze layer live</span>
-  <span class="pill">Phase 1 of 7</span>
+  <span class="pill"><span class="dot"></span>{"Bronze + silver live" if silver is not None else "Bronze layer live"}</span>
+  <span class="pill">Phase {2 if silver is not None else 1} of 7</span>
   <span class="pill">PostgreSQL · Python · SQL</span>
 </div>
 """)
@@ -96,6 +97,13 @@ html(f"""
 # --------------------------------------------------------------------------- pipeline
 total_ms = int(audit["duration_ms"].sum()) if not audit.empty else 0
 html(section("Medallion pipeline", "raw data lands untouched, then is cleaned and modeled"))
+if silver is not None:
+    silver_rows = int(silver.stg_logons + silver.stg_process_creations + silver.stg_network_connections)
+    silver_badge, silver_cls = '<span class="badge live">LIVE</span>', "stage"
+    silver_meta = f"4 tables · {fmt_int(silver_rows)} rows"
+else:
+    silver_badge, silver_cls = '<span class="badge next">PHASE 2</span>', "stage pending"
+    silver_meta = "4 staging tables"
 html(f"""
 <div class="pipeline">
   <div class="stage" style="--c:{ACCENT}">
@@ -110,10 +118,10 @@ html(f"""
     <div class="meta">{fmt_int(head.events)} events · {total_ms/1000:.1f}s load</div>
   </div>
   <div class="arrow">→</div>
-  <div class="stage pending" style="--c:{LAYER['silver']}">
-    <div class="name">🥈 Silver <span class="badge next">PHASE 2</span></div>
+  <div class="{silver_cls}" style="--c:{LAYER['silver']}">
+    <div class="name">🥈 Silver {silver_badge}</div>
     <div class="desc">Typed timestamps, normalised hosts; logons, processes, network</div>
-    <div class="meta">4 staging tables</div>
+    <div class="meta">{silver_meta}</div>
   </div>
   <div class="arrow">→</div>
   <div class="stage pending" style="--c:{LAYER['gold']}">
@@ -220,17 +228,34 @@ for chunk in rows:
     st.write("")
 
 # --------------------------------------------------------------------------- quality findings
-html(section("What silver needs to fix", "data-quality findings measured live on bronze"))
+if silver is None:
+    html(section("What silver needs to fix", "data-quality findings measured live on bronze"))
+else:
+    html(section("Data quality: bronze → silver", "issues found in raw data, and their state after the silver models"))
+
+
+def fixed(before_ok: bool, after_ok: bool | None) -> str:
+    if after_ok:
+        return "good"
+    return "good" if before_ok else "warning"
+
+
+after = silver
 findings = [
-    ("warning" if qf.missing_ts else "good", "Two timestamp fields",
+    (fixed(qf.missing_ts == 0, after is not None and after.null_time == 0), "Two timestamp fields",
      f"<code>{fmt_int(qf.missing_ts)}</code> events have no <code>@timestamp</code>; "
-     f"<code>{fmt_int(qf.ts_fallback)}</code> of them carry <code>TimeCreated</code> instead. Silver coalesces both into one typed <code>event_time</code>."),
-    ("warning" if qf.host_spellings > qf.hosts else "good", "Inconsistent host names",
-     f"<code>{fmt_int(qf.host_spellings)}</code> spellings collapse to <code>{fmt_int(qf.hosts)}</code> real hosts "
-     "(<code>WORKSTATION5</code> vs <code>workstation5.theshire.local</code>). Silver lower-cases and strips the domain."),
-    ("warning" if qf.lower_channel else "good", "Channel casing",
-     f"<code>{fmt_int(qf.lower_channel)}</code> events use <code>security</code> instead of <code>Security</code>. "
-     "A filter on the exact string would silently miss them."),
+     f"<code>{fmt_int(qf.ts_fallback)}</code> of them carry <code>TimeCreated</code> instead."
+     + (f" <b>Silver:</b> one typed <code>event_time</code>, <code>{fmt_int(after.null_time)}</code> nulls." if after is not None
+        else " Silver coalesces both into one typed <code>event_time</code>.")),
+    (fixed(qf.host_spellings == qf.hosts, after is not None and after.host_spellings == qf.hosts), "Inconsistent host names",
+     f"<code>{fmt_int(qf.host_spellings)}</code> spellings for <code>{fmt_int(qf.hosts)}</code> real hosts "
+     "(<code>WORKSTATION5</code> vs <code>workstation5.theshire.local</code>)."
+     + (f" <b>Silver:</b> <code>{fmt_int(after.host_spellings)}</code> clean host names." if after is not None
+        else " Silver lower-cases and strips the domain.")),
+    (fixed(qf.lower_channel == 0, after is not None and after.mixed_case == 0), "Channel casing",
+     f"<code>{fmt_int(qf.lower_channel)}</code> events use <code>security</code> instead of <code>Security</code>."
+     + (" <b>Silver:</b> one lower-case <code>channel</code> plus a <code>log_source</code> family."
+        if after is not None else " A filter on the exact string would silently miss them.")),
     ("good" if rejected == 0 else "warning", "Clean parse",
      f"{fmt_int(rejected)} malformed lines out of {fmt_int(head.events + rejected)}. The loader would skip and count them rather than fail."),
 ]
@@ -239,6 +264,38 @@ for i, (level, title, body) in enumerate(findings):
     icon = "!" if level == "warning" else "✓"
     with (c1 if i % 2 == 0 else c2):
         html(f'<div class="finding"><div class="ic {level}">{icon}</div><div><b>{title}</b><br>{body}</div></div>')
+
+# --------------------------------------------------------------------------- silver preview
+if silver is not None:
+    html(section("Silver preview", "first answers from the cleaned staging tables"))
+    left, right = st.columns(2)
+    with left:
+        lo = cached(q.logon_outcomes)(ids)
+        fig = go.Figure()
+        for outcome, color in (("Success", SERIES[0]), ("Failure", SERIES[1])):
+            part = lo[lo.outcome == outcome]
+            fig.add_bar(x=part.attempts, y=part.logon_type, name=outcome, orientation="h",
+                        marker=dict(color=color), text=part.attempts, textposition="outside",
+                        textfont=dict(color=TEXT_2), cliponaxis=False,
+                        hovertemplate=f"<b>%{{y}}</b><br>{outcome}: %{{x}}<extra></extra>")
+        fig.update_layout(height=300, barmode="group", barcornerradius=4, bargap=0.3, bargroupgap=0.08,
+                          title=dict(text="Logon attempts by type", font=dict(size=14), x=0.01),
+                          margin=dict(t=48, l=24), legend=dict(orientation="h", x=1, xanchor="right", y=1.16),
+                          xaxis=dict(title=None, range=[0, lo.attempts.max() * 1.2 if not lo.empty else 1]),
+                          yaxis=dict(title=None, categoryorder="total ascending"))
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    with right:
+        tp = cached(q.top_processes)(ids).sort_values("starts")
+        fig = go.Figure(go.Bar(
+            x=tp.starts, y=tp.process_name, orientation="h", marker=dict(color=ACCENT),
+            text=tp.starts, textposition="outside", textfont=dict(color=TEXT_2), cliponaxis=False,
+            customdata=tp[["hosts"]], hovertemplate="<b>%{y}</b><br>%{x} starts on %{customdata[0]} host(s)<extra></extra>",
+        ))
+        fig.update_layout(height=300, barcornerradius=4, margin=dict(t=48),
+                          title=dict(text="Most-launched processes · 4688 and Sysmon 1", font=dict(size=14), x=0.01),
+                          xaxis=dict(title=None, range=[0, tp.starts.max() * 1.2 if not tp.empty else 1]),
+                          yaxis=dict(title=None, tickfont=dict(family="JetBrains Mono, monospace", size=12)))
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
 # --------------------------------------------------------------------------- explorer
 html(section("Raw event explorer", "peek at bronze rows exactly as recorded"))

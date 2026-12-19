@@ -146,3 +146,51 @@ def sample_events(ids: list[str], event_id: int | None, limit: int = 200) -> pd.
         """,
         {"ids": ids, "eid": event_id, "limit": limit},
     )
+
+
+# --------------------------------------------------------------------------- silver
+def silver_ready() -> bool:
+    return bool(query("SELECT to_regclass('silver.stg_network_connections') IS NOT NULL AS ok").ok.iloc[0])
+
+
+def silver_status(ids: list[str]) -> pd.Series:
+    """Row counts per silver table plus the same quality measures as bronze, after the fixes."""
+    return query(
+        """
+        SELECT
+          (SELECT count(*) FROM silver.stg_events WHERE dataset_id = ANY(%(ids)s))              AS stg_events,
+          (SELECT count(*) FROM silver.stg_logons WHERE dataset_id = ANY(%(ids)s))              AS stg_logons,
+          (SELECT count(*) FROM silver.stg_process_creations WHERE dataset_id = ANY(%(ids)s))   AS stg_process_creations,
+          (SELECT count(*) FROM silver.stg_network_connections WHERE dataset_id = ANY(%(ids)s)) AS stg_network_connections,
+          (SELECT count(*) FROM silver.stg_events
+             WHERE dataset_id = ANY(%(ids)s) AND event_time IS NULL)                            AS null_time,
+          (SELECT count(DISTINCT host) FROM silver.stg_events WHERE dataset_id = ANY(%(ids)s))  AS host_spellings,
+          (SELECT count(*) FROM silver.stg_events
+             WHERE dataset_id = ANY(%(ids)s) AND channel <> lower(channel))                     AS mixed_case
+        """,
+        {"ids": ids},
+    ).iloc[0]
+
+
+def logon_outcomes(ids: list[str]) -> pd.DataFrame:
+    return query(
+        """
+        SELECT logon_type_name || ' (' || logon_type || ')' AS logon_type,
+               CASE WHEN is_success THEN 'Success' ELSE 'Failure' END AS outcome,
+               count(*) AS attempts
+        FROM silver.stg_logons WHERE dataset_id = ANY(%(ids)s)
+        GROUP BY 1, 2 ORDER BY 3
+        """,
+        {"ids": ids},
+    )
+
+
+def top_processes(ids: list[str], limit: int = 10) -> pd.DataFrame:
+    return query(
+        """
+        SELECT process_name, count(*) AS starts, count(DISTINCT host) AS hosts
+        FROM silver.stg_process_creations WHERE dataset_id = ANY(%(ids)s)
+        GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT %(limit)s
+        """,
+        {"ids": ids, "limit": limit},
+    )

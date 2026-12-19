@@ -10,7 +10,7 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![AWS RDS](https://img.shields.io/badge/AWS-RDS-FF9900?logo=amazonaws&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-FF4B4B?logo=streamlit&logoColor=white)
-![pytest](https://img.shields.io/badge/tests-13%20passing-0aac23?logo=pytest&logoColor=white)
+![pytest](https://img.shields.io/badge/tests-38%20passing-0aac23?logo=pytest&logoColor=white)
 ![MITRE ATT&CK](https://img.shields.io/badge/MITRE-ATT%26CK-c0392b)
 
 <img src="docs/images/dashboard-overview.png" alt="SOC dashboard overview" width="100%">
@@ -35,7 +35,7 @@ with SQL, test it, and present it.
 | **Data** | [OTRF Security-Datasets](https://github.com/OTRF/Security-Datasets): 7 attack recordings, each labelled with its MITRE ATT&CK technique |
 | **Warehouse** | PostgreSQL 16 (local Docker or Amazon RDS free tier) with `bronze`, `silver` and `gold` schemas |
 | **Pipeline** | Plain Python and SQL files. No heavy frameworks, so every line is explainable |
-| **Quality** | pytest for the loader plus SQL data-quality checks (target: 25+) |
+| **Quality** | pytest for the loader plus 22 SQL data-quality checks (target: 25+ by Phase 4) |
 | **Dashboard** | Streamlit + Plotly, dark SOC theme with a colorblind-safe palette |
 
 ## Architecture
@@ -71,7 +71,7 @@ a transformation has a bug. Design decisions and trade-offs are in
 <table>
 <tr>
 <td width="50%"><img src="docs/images/dashboard-activity.png" alt="Events per technique and attack activity heatmap"><br><sub><b>Attack activity.</b> Events per ATT&CK-labelled dataset, log channel mix, and a heatmap showing when each attack burst happened.</sub></td>
-<td width="50%"><img src="docs/images/dashboard-quality.png" alt="Data-quality findings and raw event explorer"><br><sub><b>Data quality, measured live.</b> Issues found in the raw data that the silver layer fixes, plus a raw event explorer.</sub></td>
+<td width="50%"><img src="docs/images/dashboard-quality.png" alt="Data-quality findings and silver preview"><br><sub><b>Bronze → silver, measured live.</b> Each raw-data issue and its state after the silver models, plus first answers from silver.</sub></td>
 </tr>
 <tr>
 <td colspan="2"><img src="docs/images/dashboard-catalog.png" alt="Dataset catalog"><br><sub><b>Dataset catalog.</b> Each recording, its technique, tactics and event count.</sub></td>
@@ -91,11 +91,25 @@ cp .env.example .env                 # defaults match docker-compose.yml
 docker compose up -d                 # local PostgreSQL 16
 python -m ingestion.download         # ~4 MB of zipped logs from OTRF
 python -m ingestion.load_bronze      # 51,320 events into bronze in ~4 s
-python -m pytest -v                  # 13 tests
+python -m pipeline.run_sql           # build silver (and gold) from SQL files
+python -m pytest -v                  # 38 tests
 streamlit run dashboard/app.py       # http://localhost:8501
 ```
 
 Or with `make`: `make db all dashboard`.
+
+`run_sql.py` runs every numbered file under `sql/` in order (`00` setup, `1x` silver, `2x`–`3x` gold), each in its own transaction:
+
+```text
+Running 6 SQL files
+  ✓ 00_schemas.sql                                    - rows       1 ms
+  ✓ bronze/01_raw_tables.sql                          - rows       0 ms
+  ✓ silver/10_stg_events.sql                     51,320 rows    1275 ms
+  ✓ silver/11_stg_logons.sql                        103 rows       9 ms
+  ✓ silver/12_stg_process_creations.sql             129 rows       8 ms
+  ✓ silver/13_stg_network_connections.sql           328 rows       9 ms
+Done in 1.3s
+```
 
 To use **Amazon RDS** instead, point `PGHOST` at your instance endpoint and set
 `PGSSLMODE=require` in `.env`. Nothing else changes.
@@ -107,9 +121,11 @@ To use **Amazon RDS** instead, point `PGHOST` at your instance endpoint and set
 | Events loaded into bronze | **51,320** |
 | Attack datasets / ATT&CK techniques | **7 / 6** |
 | Bronze load time (COPY, 7 files) | **≈ 4 s** |
+| Silver build time (4 models) | **≈ 1.3 s** |
+| Silver rows: logons / process starts / connections | **103 / 129 / 328** |
 | Malformed lines rejected | **0** |
 | Re-load duplicates | **0** (verified by test) |
-| Tests passing | **13** |
+| Tests passing (13 loader, 3 runner, 22 data-quality) | **38** |
 
 ## Data model
 
@@ -120,10 +136,10 @@ represents) is decided first.
 |---|---|---|:---:|
 | Bronze | `raw_events` | event, exactly as recorded, plus file and load time | ✅ 1 |
 | Bronze | `raw_dataset_metadata` | dataset, with its ATT&CK technique and tactics | ✅ 1 |
-| Silver | `stg_events` | event, with typed timestamp, event ID, host and channel | 2 |
-| Silver | `stg_logons` | logon attempt (4624, 4625) | 2 |
-| Silver | `stg_process_creations` | process start (4688, Sysmon 1) | 2 |
-| Silver | `stg_network_connections` | connection (Sysmon 3) | 2 |
+| Silver | `stg_events` | event, with typed timestamp, event ID, host and channel | ✅ 2 |
+| Silver | `stg_logons` | logon attempt (4624, 4625) | ✅ 2 |
+| Silver | `stg_process_creations` | process start (4688, Sysmon 1) | ✅ 2 |
+| Silver | `stg_network_connections` | connection (Sysmon 3) | ✅ 2 |
 | Gold | `dim_hosts`, `dim_users`, `dim_techniques` | host / user account / ATT&CK technique | 3 |
 | Gold | `fct_logons`, `fct_process_executions` | logon attempt / process start, linked to dims | 3 |
 | Gold | `mart_failed_logon_bursts` | source IP and 10-minute window with 5+ failures | 4 |
@@ -142,6 +158,12 @@ a naive pipeline would get wrong:
 - **Channel casing.** 383 events say `security`, not `Security`, so an exact-match filter silently drops them.
 
 The silver layer fixes each one, and the data-quality tests prove it stays fixed.
+The dashboard shows each issue before (bronze) and after (silver).
+
+One more, found while building silver: **the password spray has no source IP.**
+All 7 failed logons (4625) are logon type 2 with `IpAddress = "-"`, because the
+spray ran locally on WORKSTATION5. A burst detector keyed only on source IP
+would miss the attack, so the Phase 4 mart falls back to the host.
 
 ## Project structure
 
@@ -154,8 +176,13 @@ security-telemetry-lakehouse/
 │   └── load_bronze.py        # COPY into bronze, idempotent, audited
 ├── sql/
 │   ├── 00_schemas.sql        # bronze, silver, gold
-│   └── bronze/01_raw_tables.sql
-├── tests/test_load_bronze.py # parsing, idempotency, row counts, audit
+│   ├── bronze/01_raw_tables.sql
+│   └── silver/10_…13_*.sql   # one CREATE TABLE AS per staging model
+├── pipeline/run_sql.py       # runs every numbered .sql file in order
+├── tests/
+│   ├── test_load_bronze.py   # parsing, idempotency, row counts, audit
+│   ├── test_run_sql.py       # file discovery and ordering
+│   └── test_data_quality.py  # SQL checks: nulls, valid values, completeness
 ├── dashboard/                # Streamlit app, theme, queries
 ├── docs/                     # architecture, roadmap, data dictionary, screenshots
 ├── docker-compose.yml        # local PostgreSQL 16
@@ -167,8 +194,8 @@ security-telemetry-lakehouse/
 | Phase | Focus | Status |
 |:---:|---|:---:|
 | 1 | Foundation, bronze layer, loader tests, dashboard shell | ✅ |
-| 2 | Silver layer and `run_sql.py` | ⏳ |
-| 3 | Gold dimensions and facts | ○ |
+| 2 | Silver layer and `run_sql.py` | ✅ |
+| 3 | Gold dimensions and facts | ⏳ |
 | 4 | Detection marts (window functions, suspicious commands) | ○ |
 | 5 | Five-view SOC dashboard on gold | ○ |
 | 6 | One-command runs, GitHub Actions CI, Amazon RDS | ○ |
