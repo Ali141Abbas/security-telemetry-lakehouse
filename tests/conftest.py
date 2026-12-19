@@ -1,0 +1,37 @@
+"""Shared fixtures. DB tests skip cleanly when no PostgreSQL is reachable."""
+
+from __future__ import annotations
+
+import psycopg
+import pytest
+
+from ingestion import db
+from ingestion.load_bronze import bootstrap, metadata_row, upsert_metadata
+
+TEST_DATASET = "TEST-PYTEST-0001"
+
+
+@pytest.fixture(scope="session")
+def conn():
+    try:
+        connection = db.connect()
+    except psycopg.OperationalError as exc:
+        pytest.skip(f"PostgreSQL not reachable: {exc}")
+    bootstrap(connection)
+    yield connection
+    connection.close()
+
+
+@pytest.fixture
+def test_dataset(conn):
+    """A throwaway dataset row; its events and audit rows are removed afterwards."""
+    with conn.transaction():
+        upsert_metadata(conn, metadata_row(TEST_DATASET, {
+            "title": "pytest fixture dataset",
+            "attack_mappings": [{"technique": "T9999", "tactics": ["TA0000"]}],
+        }))
+    yield TEST_DATASET
+    with conn.transaction():
+        conn.execute("DELETE FROM bronze.raw_events WHERE dataset_id = %s", (TEST_DATASET,))
+        conn.execute("DELETE FROM bronze.load_audit WHERE dataset_id = %s", (TEST_DATASET,))
+        conn.execute("DELETE FROM bronze.raw_dataset_metadata WHERE dataset_id = %s", (TEST_DATASET,))
