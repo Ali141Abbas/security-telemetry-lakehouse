@@ -1,0 +1,148 @@
+"""SQL used by the dashboard.
+
+Phase 1 reads bronze directly so the raw data can be explored. From Phase 5 the
+dashboard reads only gold tables, as the medallion pattern intends.
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+
+from ingestion.db import connect
+
+# Bronze payloads use different time fields depending on the dataset.
+EVENT_TIME = (
+    "coalesce((payload->>'@timestamp')::timestamptz, "
+    "(payload->>'TimeCreated')::timestamp AT TIME ZONE 'UTC')"
+)
+
+
+def query(sql: str, params: dict | None = None) -> pd.DataFrame:
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(sql, params or {})
+        cols = [c.name for c in cur.description]
+        return pd.DataFrame(cur.fetchall(), columns=cols)
+
+
+def datasets() -> pd.DataFrame:
+    return query(
+        """
+        SELECT m.dataset_id, m.title, m.description, m.technique_id, m.sub_technique, m.tactics,
+               count(e.raw_event_id) AS events
+        FROM bronze.raw_dataset_metadata m
+        LEFT JOIN bronze.raw_events e USING (dataset_id)
+        WHERE m.dataset_id NOT LIKE 'TEST-%%'
+        GROUP BY 1, 2, 3, 4, 5, 6
+        ORDER BY events DESC
+        """
+    )
+
+
+def headline(ids: list[str]) -> pd.Series:
+    return query(
+        f"""
+        SELECT count(*)                                              AS events,
+               count(DISTINCT dataset_id)                            AS datasets,
+               count(DISTINCT lower(split_part(payload->>'Hostname', '.', 1))) AS hosts,
+               count(DISTINCT payload->>'EventID')                   AS event_ids,
+               count(DISTINCT lower(payload->>'Channel'))            AS channels,
+               min({EVENT_TIME})                                     AS first_seen,
+               max({EVENT_TIME})                                     AS last_seen
+        FROM bronze.raw_events WHERE dataset_id = ANY(%(ids)s)
+        """,
+        {"ids": ids},
+    ).iloc[0]
+
+
+def load_stats(ids: list[str]) -> pd.DataFrame:
+    return query(
+        """
+        SELECT DISTINCT ON (source_file) dataset_id, source_file, rows_read, rows_loaded,
+               rows_rejected, duration_ms, loaded_at
+        FROM bronze.load_audit WHERE dataset_id = ANY(%(ids)s)
+        ORDER BY source_file, load_id DESC
+        """,
+        {"ids": ids},
+    )
+
+
+def soc_event_counts(ids: list[str]) -> pd.DataFrame:
+    return query(
+        """
+        SELECT CASE WHEN payload->>'Channel' ILIKE '%%sysmon%%' THEN 'sysmon'
+                    WHEN lower(payload->>'Channel') = 'security' THEN 'security' END AS family,
+               (payload->>'EventID')::int AS event_id, count(*) AS events
+        FROM bronze.raw_events
+        WHERE dataset_id = ANY(%(ids)s)
+          AND (payload->>'EventID') IN ('4624','4625','4688','4720','1','3')
+        GROUP BY 1, 2
+        """,
+        {"ids": ids},
+    )
+
+
+def channels(ids: list[str]) -> pd.DataFrame:
+    return query(
+        """
+        SELECT coalesce(payload->>'Channel', '(missing)') AS channel, count(*) AS events
+        FROM bronze.raw_events WHERE dataset_id = ANY(%(ids)s)
+        GROUP BY 1 ORDER BY 2 DESC
+        """,
+        {"ids": ids},
+    )
+
+
+def activity(ids: list[str], bucket_seconds: int = 5) -> pd.DataFrame:
+    """Event counts per dataset in N-second buckets since that recording started."""
+    return query(
+        f"""
+        WITH t AS (
+            SELECT dataset_id, {EVENT_TIME} AS ts FROM bronze.raw_events
+            WHERE dataset_id = ANY(%(ids)s)
+        ), rel AS (
+            SELECT dataset_id, ts - min(ts) OVER (PARTITION BY dataset_id) AS since_start
+            FROM t WHERE ts IS NOT NULL
+        )
+        SELECT dataset_id,
+               (floor(extract(epoch FROM since_start) / %(b)s) * %(b)s)::int AS second,
+               count(*) AS events
+        FROM rel
+        GROUP BY 1, 2 ORDER BY 1, 2
+        """,
+        {"ids": ids, "b": bucket_seconds},
+    )
+
+
+def quality_findings(ids: list[str]) -> pd.Series:
+    """Raw-data issues that the silver layer has to fix."""
+    return query(
+        """
+        SELECT
+          count(*) FILTER (WHERE NOT payload ? '@timestamp')                        AS missing_ts,
+          count(*) FILTER (WHERE NOT payload ? '@timestamp' AND payload ? 'TimeCreated') AS ts_fallback,
+          count(*) FILTER (WHERE payload->>'Channel' = 'security')                  AS lower_channel,
+          count(*) FILTER (WHERE payload->>'Hostname' IS NULL)                      AS missing_host,
+          count(DISTINCT payload->>'Hostname')                                      AS host_spellings,
+          count(DISTINCT lower(split_part(payload->>'Hostname', '.', 1)))           AS hosts
+        FROM bronze.raw_events WHERE dataset_id = ANY(%(ids)s)
+        """,
+        {"ids": ids},
+    ).iloc[0]
+
+
+def sample_events(ids: list[str], event_id: int | None, limit: int = 200) -> pd.DataFrame:
+    return query(
+        f"""
+        SELECT {EVENT_TIME} AS event_time, dataset_id,
+               payload->>'Hostname' AS hostname, payload->>'Channel' AS channel,
+               (payload->>'EventID')::int AS event_id,
+               coalesce(payload->>'CommandLine', payload->>'TargetUserName', payload->>'DestinationIp') AS detail,
+               payload
+        FROM bronze.raw_events
+        WHERE dataset_id = ANY(%(ids)s)
+          AND (%(eid)s::int IS NULL OR (payload->>'EventID')::int = %(eid)s::int)
+        ORDER BY event_time NULLS LAST
+        LIMIT %(limit)s
+        """,
+        {"ids": ids, "eid": event_id, "limit": limit},
+    )
