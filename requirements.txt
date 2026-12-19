@@ -1,0 +1,8 @@
+psycopg[binary]>=3.2
+python-dotenv>=1.0
+PyYAML>=6.0
+requests>=2.32
+pandas>=2.2
+pytest>=8.0
+streamlit>=1.40
+plotly>=5.24

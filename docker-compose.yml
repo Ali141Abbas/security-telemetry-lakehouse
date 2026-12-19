@@ -1,0 +1,21 @@
+# Local PostgreSQL that mirrors the Amazon RDS setup (same major version).
+# Start:  docker compose up -d      Stop: docker compose down
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: lakehouse-postgres
+    environment:
+      POSTGRES_DB: lakehouse
+      POSTGRES_USER: lakehouse
+      POSTGRES_PASSWORD: lakehouse
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lakehouse -d lakehouse"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata:

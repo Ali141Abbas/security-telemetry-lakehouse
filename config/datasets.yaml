@@ -1,0 +1,16 @@
+# OTRF Security-Datasets used by the lakehouse.
+# Each id is a metadata file under datasets/atomic/_metadata/ in
+# https://github.com/OTRF/Security-Datasets. The metadata names the MITRE ATT&CK
+# technique each recording simulates, which is how events get labelled later.
+#
+# Picked to cover the event IDs the warehouse models:
+#   4624/4625 logons, 4688 + Sysmon 1 process creation, Sysmon 3 network, 4720 account creation.
+source_base_url: https://raw.githubusercontent.com/OTRF/Security-Datasets/master/datasets/atomic
+datasets:
+  - id: SDWIN-201022042947   # PurpleSharp AD Playbook I       T1110 Brute Force (has 4625s)
+  - id: SDWIN-190518202151   # Empire Mimikatz LogonPasswords  T1003 OS Credential Dumping
+  - id: SDWIN-201018195009   # LSASS dump via comsvcs.dll      T1003 OS Credential Dumping
+  - id: SDWIN-190518210652   # Empire Invoke PsExec            T1021 Remote Services
+  - id: SDWIN-200914080546   # Empire Remote WMIC Add User     T1047 WMI (has 4720)
+  - id: SDWIN-190518182022   # Empire VBS Execution            T1059 Command and Scripting Interpreter
+  - id: SDWIN-201023023651   # Bitsadmin Download              T1197 BITS Jobs

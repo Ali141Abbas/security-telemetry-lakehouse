@@ -1,0 +1,19 @@
+# Secrets
+.env
+
+# Downloaded datasets (re-created by ingestion/download.py)
+data/*
+!data/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
