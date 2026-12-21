@@ -76,6 +76,8 @@ head = cached(q.headline)(ids)
 audit = cached(q.load_stats)(ids)
 qf = cached(q.quality_findings)(ids)
 silver = cached(q.silver_status)(ids) if cached(q.silver_ready)() else None
+gold = cached(q.gold_status)(ids) if silver is not None and cached(q.gold_ready)() else None
+phase = 3 if gold is not None else 2 if silver is not None else 1
 
 # --------------------------------------------------------------------------- hero
 html(f"""
@@ -88,8 +90,8 @@ html(f"""
   </div>
 </div>
 <div style="margin:10px 0 4px">
-  <span class="pill"><span class="dot"></span>{"Bronze + silver live" if silver is not None else "Bronze layer live"}</span>
-  <span class="pill">Phase {2 if silver is not None else 1} of 7</span>
+  <span class="pill"><span class="dot"></span>{["Bronze layer live", "Bronze + silver live", "Bronze, silver + gold live"][phase - 1]}</span>
+  <span class="pill">Phase {phase} of 7</span>
   <span class="pill">PostgreSQL · Python · SQL</span>
 </div>
 """)
@@ -104,6 +106,12 @@ if silver is not None:
 else:
     silver_badge, silver_cls = '<span class="badge next">PHASE 2</span>', "stage pending"
     silver_meta = "4 staging tables"
+if gold is not None:
+    gold_badge, gold_cls = '<span class="badge live">LIVE</span>', "stage"
+    gold_meta = f"3 dims · 2 facts · marts next"
+else:
+    gold_badge, gold_cls = '<span class="badge next">PHASES 3–4</span>', "stage pending"
+    gold_meta = "8 tables"
 html(f"""
 <div class="pipeline">
   <div class="stage" style="--c:{ACCENT}">
@@ -124,10 +132,10 @@ html(f"""
     <div class="meta">{silver_meta}</div>
   </div>
   <div class="arrow">→</div>
-  <div class="stage pending" style="--c:{LAYER['gold']}">
-    <div class="name">🥇 Gold <span class="badge next">PHASES 3–4</span></div>
+  <div class="{gold_cls}" style="--c:{LAYER['gold']}">
+    <div class="name">🥇 Gold {gold_badge}</div>
     <div class="desc">Star schema plus detection marts mapped to MITRE ATT&amp;CK</div>
-    <div class="meta">8 tables</div>
+    <div class="meta">{gold_meta}</div>
   </div>
 </div>
 """)
@@ -296,6 +304,55 @@ if silver is not None:
                           xaxis=dict(title=None, range=[0, tp.starts.max() * 1.2 if not tp.empty else 1]),
                           yaxis=dict(title=None, tickfont=dict(family="JetBrains Mono, monospace", size=12)))
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+
+# --------------------------------------------------------------------------- gold
+if gold is not None:
+    html(section("Gold: who was targeted, and how", "star schema · facts joined to host, user and ATT&CK technique dimensions"))
+    cols = st.columns(4)
+    gold_cards = [
+        ("Hosts", fmt_int(gold.dim_hosts), "gold.dim_hosts", LAYER["gold"]),
+        ("Accounts", fmt_int(gold.dim_users), "one per person across all logs", LAYER["gold"]),
+        ("Logon attempts", fmt_int(gold.fct_logons), "gold.fct_logons", LAYER["gold"]),
+        ("Process executions", fmt_int(gold.fct_process_executions),
+         f"from {fmt_int(gold.process_events)} log events · {fmt_int(gold.seen_by_both)} logged twice", LAYER["gold"]),
+    ]
+    for col, (label, value, sub, color) in zip(cols, gold_cards):
+        with col:
+            html(kpi(label, value, sub, color))
+    st.write("")
+    left, right = st.columns([1.3, 1])
+    with left:
+        mx = cached(q.technique_host_matrix)(ids)
+        if not mx.empty:
+            pv = mx.pivot(index="technique", columns="host", values="events").fillna(0)
+            pv = pv.loc[pv.sum(axis=1).sort_values().index]
+            text = [[fmt_int(v) if v else "" for v in row] for row in pv.values]
+            fig = go.Figure(go.Heatmap(
+                z=pv.values, x=[c.replace("workstation", "wks-") for c in pv.columns], y=pv.index, text=text, texttemplate="%{text}",
+                textfont=dict(color="#ffffff", size=12),
+                # stop before the palest step so white cell labels stay readable
+                colorscale=[[i / (len(SEQUENTIAL) - 2), c] for i, c in enumerate(SEQUENTIAL[:-1])],
+                xgap=3, ygap=3, showscale=False,
+                hovertemplate="<b>%{y}</b><br>%{x}: %{z:,} logons + executions<extra></extra>",
+            ))
+            fig.update_layout(height=330, margin=dict(t=48, r=16),
+                              title=dict(text="Technique × host · logons and process executions (wks = workstation)", font=dict(size=14), x=0.01),
+                              xaxis=dict(showgrid=False, side="bottom", tickangle=0, tickfont=dict(family="JetBrains Mono, monospace", size=10)),
+                              yaxis=dict(showgrid=False, title=None))
+            st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    with right:
+        acc = cached(q.targeted_accounts)(ids)
+        top = int(max(acc.logons.max(), acc.processes.max(), 1)) if not acc.empty else 1
+        st.dataframe(
+            acc.drop(columns=["hosts", "kind"]), hide_index=True, use_container_width=True, height=330,
+            column_config={
+                "account_name": st.column_config.TextColumn("Account", width=150),
+                "logons": st.column_config.ProgressColumn("Logons", format="%d", min_value=0, max_value=top, width=105),
+                "failed": st.column_config.NumberColumn("Failed", format="%d", help="Failed logon attempts (4625)", width=58),
+                "processes": st.column_config.NumberColumn("Processes", format="%d", width=78),
+            },
+        )
+        st.caption("Accounts sorted by failed logons. In the T1110 dataset, seven accounts each fail once within 12 ms on workstation5: a password spray.")
 
 # --------------------------------------------------------------------------- explorer
 html(section("Raw event explorer", "peek at bronze rows exactly as recorded"))

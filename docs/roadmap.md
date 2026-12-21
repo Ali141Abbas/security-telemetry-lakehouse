@@ -8,8 +8,8 @@ that pass, and small commits.
 |---|---|---|---|
 | 1 | **Foundation and bronze** | Repo scaffold, local Postgres, `download.py`, idempotent `load_bronze.py`, 13 loader tests, Phase 1 dashboard | ✅ Done |
 | 2 | **Silver layer** | `run_sql.py` runner; `stg_events`, `stg_logons`, `stg_process_creations`, `stg_network_connections`; null and valid-value checks | ✅ Done |
-| 3 | **Gold dimensions and facts** | `dim_hosts`, `dim_users`, `dim_techniques`, `fct_logons`, `fct_process_executions`; unique-key and relationship checks | ⏳ Next |
-| 4 | **Detection marts** | `mart_failed_logon_bursts` (window functions), `mart_suspicious_commands`, `mart_technique_summary`; 25+ checks passing | ○ |
+| 3 | **Gold dimensions and facts** | `dim_hosts`, `dim_users`, `dim_techniques`, `fct_logons`, `fct_process_executions`; unique-key and relationship checks | ✅ Done |
+| 4 | **Detection marts** | `mart_failed_logon_bursts` (window functions), `mart_suspicious_commands`, `mart_technique_summary`; 25+ checks passing | ⏳ Next |
 | 5 | **SOC dashboard** | Five views from the brief reading only gold, one global host and technique filter | ○ |
 | 6 | **One command, CI and AWS** | `run_all.py`, GitHub Actions against a throwaway Postgres, Amazon RDS free-tier guide | ○ |
 | 7 | **Showcase** | Final screenshots, real numbers, resume bullet, interview prep, write-up | ○ |
@@ -43,3 +43,21 @@ that pass, and small commits.
 
 - A process start is often logged twice, once by Security 4688 and once by Sysmon 1. `fct_process_executions` must pick one grain (Sysmon preferred, 4688 when Sysmon is missing) or it double-counts.
 - 6 Sysmon 1 events have no `ProcessId` in the source, so `process_id` stays nullable.
+
+## Phase 3 checklist
+
+- [x] `dim_hosts`: surrogate `host_id`, display FQDN, domain-controller flag, first/last seen, event and dataset counts
+- [x] `dim_users`: one row per account across logons, process creations and network connections; machine and built-in flags; logon and failed-logon counts
+- [x] `dim_techniques`: ATT&CK names, primary tactic (earliest in the kill chain), all tactics, sub-techniques, link to attack.mitre.org
+- [x] `fct_logons`: one row per logon attempt with foreign keys to all three dimensions
+- [x] `fct_process_executions`: one row per process start, Security 4688 and Sysmon 1 de-duplicated, with `seen_by_sysmon` / `seen_by_security` flags
+- [x] Silver fix found along the way: DNS vs NetBIOS domains (23 accounts → 19)
+- [x] 16 gold checks: unique keys, relationships, completeness, no double counts, own rules (38 data-quality checks total, 54 tests)
+- [x] Dashboard: gold goes live with a technique × host matrix and a targeted-accounts table
+
+**Done when:** all gold tables build and pass their checks, and the grain of each can be explained. ✅
+
+### Notes for Phase 4
+
+- The 7 failed logons have no source IP (local spray), so `mart_failed_logon_bursts` keys on source IP when present and on the host otherwise.
+- With only 7 failures, the brief's "5+ in 10 minutes" threshold catches the spray exactly once. Worth showing the threshold as a parameter.

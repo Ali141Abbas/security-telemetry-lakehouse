@@ -104,6 +104,37 @@ earlier table intact.
 **Typed columns.** IPs are `inet` (so `<<= '10.0.0.0/8'` works for internal
 vs external), times are `timestamptz`, and IDs are integers.
 
+## Gold design decisions (Phase 3)
+
+**Star schema.** Two facts (`fct_logons`, `fct_process_executions`) share three
+dimensions (`dim_hosts`, `dim_users`, `dim_techniques`). Every fact row has a
+foreign key to each, enforced by PostgreSQL and re-checked by tests.
+
+**Grain first.**
+
+| Table | One row per… |
+|---|---|
+| `dim_hosts` | host (short lower-case name) |
+| `dim_users` | account, `domain\user`, NetBIOS domain |
+| `dim_techniques` | ATT&CK technique (sub-techniques listed on the row) |
+| `fct_logons` | logon attempt (4624 or 4625) |
+| `fct_process_executions` | process start, whichever log(s) recorded it |
+
+**Surrogate keys for hosts and users, natural key for techniques.** `host_id` and
+`user_id` are small integers, so facts stay narrow and names can change. ATT&CK
+IDs like `T1003` are already stable, public identifiers.
+
+**De-duplicate across log sources.** Security 4688 and Sysmon 1 describe the same
+process start. They are matched on host, process ID (4688's hex `0x988` = Sysmon's
+`2440`) and image within 10 seconds; the Sysmon row is kept because it has the
+parent command line and hashes. Without this, every process count is about 1.7×
+too high.
+
+**Technique labels come from the dataset.** OTRF labels a whole recording with
+one technique, so every event in it, including background noise, inherits that
+label. That's honest for "which techniques were simulated against which hosts",
+but it isn't per-event detection. The Phase 4 marts add rule-based detection on top.
+
 ## Where it runs
 
 The same code runs against a local Docker Postgres or a free-tier Amazon RDS

@@ -10,7 +10,7 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![AWS RDS](https://img.shields.io/badge/AWS-RDS-FF9900?logo=amazonaws&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-FF4B4B?logo=streamlit&logoColor=white)
-![pytest](https://img.shields.io/badge/tests-38%20passing-0aac23?logo=pytest&logoColor=white)
+![pytest](https://img.shields.io/badge/tests-54%20passing-0aac23?logo=pytest&logoColor=white)
 ![MITRE ATT&CK](https://img.shields.io/badge/MITRE-ATT%26CK-c0392b)
 
 <img src="docs/images/dashboard-overview.png" alt="SOC dashboard overview" width="100%">
@@ -35,7 +35,7 @@ with SQL, test it, and present it.
 | **Data** | [OTRF Security-Datasets](https://github.com/OTRF/Security-Datasets): 7 attack recordings, each labelled with its MITRE ATT&CK technique |
 | **Warehouse** | PostgreSQL 16 (local Docker or Amazon RDS free tier) with `bronze`, `silver` and `gold` schemas |
 | **Pipeline** | Plain Python and SQL files. No heavy frameworks, so every line is explainable |
-| **Quality** | pytest for the loader plus 22 SQL data-quality checks (target: 25+ by Phase 4) |
+| **Quality** | pytest for the loader plus **38 SQL data-quality checks** on silver and gold |
 | **Dashboard** | Streamlit + Plotly, dark SOC theme with a colorblind-safe palette |
 
 ## Architecture
@@ -74,6 +74,9 @@ a transformation has a bug. Design decisions and trade-offs are in
 <td width="50%"><img src="docs/images/dashboard-quality.png" alt="Data-quality findings and silver preview"><br><sub><b>Bronze → silver, measured live.</b> Each raw-data issue and its state after the silver models, plus first answers from silver.</sub></td>
 </tr>
 <tr>
+<td colspan="2"><img src="docs/images/dashboard-gold.png" alt="Gold star schema: technique by host and targeted accounts"><br><sub><b>Gold: who was targeted, and how.</b> The star schema answers the core question: which techniques hit which hosts, and which accounts were targeted (the password spray stands out).</sub></td>
+</tr>
+<tr>
 <td colspan="2"><img src="docs/images/dashboard-catalog.png" alt="Dataset catalog"><br><sub><b>Dataset catalog.</b> Each recording, its technique, tactics and event count.</sub></td>
 </tr>
 </table>
@@ -91,8 +94,8 @@ cp .env.example .env                 # defaults match docker-compose.yml
 docker compose up -d                 # local PostgreSQL 16
 python -m ingestion.download         # ~4 MB of zipped logs from OTRF
 python -m ingestion.load_bronze      # 51,320 events into bronze in ~4 s
-python -m pipeline.run_sql           # build silver (and gold) from SQL files
-python -m pytest -v                  # 38 tests
+python -m pipeline.run_sql           # build silver and gold from SQL files (~1.3 s)
+python -m pytest -v                  # 54 tests
 streamlit run dashboard/app.py       # http://localhost:8501
 ```
 
@@ -101,13 +104,18 @@ Or with `make`: `make db all dashboard`.
 `run_sql.py` runs every numbered file under `sql/` in order (`00` setup, `1x` silver, `2x`–`3x` gold), each in its own transaction:
 
 ```text
-Running 6 SQL files
+Running 11 SQL files
   ✓ 00_schemas.sql                                    - rows       1 ms
   ✓ bronze/01_raw_tables.sql                          - rows       0 ms
   ✓ silver/10_stg_events.sql                     51,320 rows    1275 ms
   ✓ silver/11_stg_logons.sql                        103 rows       9 ms
   ✓ silver/12_stg_process_creations.sql             129 rows       8 ms
-  ✓ silver/13_stg_network_connections.sql           328 rows       9 ms
+  ✓ silver/13_stg_network_connections.sql           328 rows      10 ms
+  ✓ gold/20_dim_hosts.sql                             4 rows      57 ms
+  ✓ gold/21_dim_users.sql                            19 rows       3 ms
+  ✓ gold/22_dim_techniques.sql                        6 rows       2 ms
+  ✓ gold/25_fct_logons.sql                          103 rows       3 ms
+  ✓ gold/26_fct_process_executions.sql               77 rows       4 ms
 Done in 1.3s
 ```
 
@@ -121,11 +129,13 @@ To use **Amazon RDS** instead, point `PGHOST` at your instance endpoint and set
 | Events loaded into bronze | **51,320** |
 | Attack datasets / ATT&CK techniques | **7 / 6** |
 | Bronze load time (COPY, 7 files) | **≈ 4 s** |
-| Silver build time (4 models) | **≈ 1.3 s** |
-| Silver rows: logons / process starts / connections | **103 / 129 / 328** |
+| Silver + gold build time (9 models) | **≈ 1.3 s** |
+| Silver rows: logons / process events / connections | **103 / 129 / 328** |
+| Gold: hosts / accounts / techniques | **4 / 19 / 6** |
+| Gold: logon attempts / process executions (de-duplicated) | **103 / 77** |
 | Malformed lines rejected | **0** |
 | Re-load duplicates | **0** (verified by test) |
-| Tests passing (13 loader, 3 runner, 22 data-quality) | **38** |
+| Tests passing (13 loader, 3 runner, 38 data-quality) | **54** |
 
 ## Data model
 
@@ -140,8 +150,8 @@ represents) is decided first.
 | Silver | `stg_logons` | logon attempt (4624, 4625) | ✅ 2 |
 | Silver | `stg_process_creations` | process start (4688, Sysmon 1) | ✅ 2 |
 | Silver | `stg_network_connections` | connection (Sysmon 3) | ✅ 2 |
-| Gold | `dim_hosts`, `dim_users`, `dim_techniques` | host / user account / ATT&CK technique | 3 |
-| Gold | `fct_logons`, `fct_process_executions` | logon attempt / process start, linked to dims | 3 |
+| Gold | `dim_hosts`, `dim_users`, `dim_techniques` | host / user account / ATT&CK technique | ✅ 3 |
+| Gold | `fct_logons`, `fct_process_executions` | logon attempt / process start, linked to dims | ✅ 3 |
 | Gold | `mart_failed_logon_bursts` | source IP and 10-minute window with 5+ failures | 4 |
 | Gold | `mart_suspicious_commands` | process start matching a known-bad pattern | 4 |
 | Gold | `mart_technique_summary` | technique, with event, host and user counts | 4 |
@@ -165,6 +175,11 @@ All 7 failed logons (4625) are logon type 2 with `IpAddress = "-"`, because the
 spray ran locally on WORKSTATION5. A burst detector keyed only on source IP
 would miss the attack, so the Phase 4 mart falls back to the host.
 
+Two more, found while building gold:
+
+- **One person, two accounts.** Logons record the DNS domain (`THESHIRE.LOCAL\pgustavo`) while Sysmon and 4688 record the NetBIOS name (`THESHIRE\pgustavo`). Normalising the domain in silver merged 23 accounts into 19 real ones.
+- **Every process start counted twice.** 52 starts were logged by both Security 4688 and Sysmon 1. `fct_process_executions` matches them (same host, process ID and image within 10 s) and keeps one row each, so 129 log events become 77 executions. A data-quality check fails if a double count ever comes back.
+
 ## Project structure
 
 ```text
@@ -177,12 +192,13 @@ security-telemetry-lakehouse/
 ├── sql/
 │   ├── 00_schemas.sql        # bronze, silver, gold
 │   ├── bronze/01_raw_tables.sql
-│   └── silver/10_…13_*.sql   # one CREATE TABLE AS per staging model
+│   ├── silver/10_…13_*.sql   # one CREATE TABLE AS per staging model
+│   └── gold/20_…26_*.sql     # dimensions and facts (marts in Phase 4)
 ├── pipeline/run_sql.py       # runs every numbered .sql file in order
 ├── tests/
 │   ├── test_load_bronze.py   # parsing, idempotency, row counts, audit
 │   ├── test_run_sql.py       # file discovery and ordering
-│   └── test_data_quality.py  # SQL checks: nulls, valid values, completeness
+│   └── test_data_quality.py  # 38 SQL checks: nulls, keys, relationships, completeness
 ├── dashboard/                # Streamlit app, theme, queries
 ├── docs/                     # architecture, roadmap, data dictionary, screenshots
 ├── docker-compose.yml        # local PostgreSQL 16
@@ -195,8 +211,8 @@ security-telemetry-lakehouse/
 |:---:|---|:---:|
 | 1 | Foundation, bronze layer, loader tests, dashboard shell | ✅ |
 | 2 | Silver layer and `run_sql.py` | ✅ |
-| 3 | Gold dimensions and facts | ⏳ |
-| 4 | Detection marts (window functions, suspicious commands) | ○ |
+| 3 | Gold dimensions and facts | ✅ |
+| 4 | Detection marts (window functions, suspicious commands) | ⏳ |
 | 5 | Five-view SOC dashboard on gold | ○ |
 | 6 | One-command runs, GitHub Actions CI, Amazon RDS | ○ |
 | 7 | Final polish and write-up | ○ |

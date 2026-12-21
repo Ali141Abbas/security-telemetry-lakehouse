@@ -76,5 +76,18 @@ Fields present on every event: `EventID`, `Channel`, `Hostname`. Time is in
 | `silver.stg_process_creations` | process start (4688, Sysmon 1) | 129 | `source`, `process_path`, `process_name`, `command_line`, `parent_process_path`, `parent_process_name`, `parent_command_line`, `user_key`, `process_id`, `integrity_level` |
 | `silver.stg_network_connections` | connection (Sysmon 3) | 328 | `process_name`, `user_key`, `protocol`, `is_outbound`, `source_ip`, `source_port`, `destination_ip`, `destination_port`, `destination_hostname`, `is_internal_destination` |
 
+Account domains are normalised to the NetBIOS form (`theshire`, not
+`theshire.local`) so one person is one account across every log.
+
 All silver tables carry `raw_event_id` (primary key, traceable back to bronze),
 `dataset_id`, `event_time` and `host`.
+
+## Gold tables
+
+| Table | Grain | Rows | Key columns |
+|---|---|---:|---|
+| `gold.dim_hosts` | host | 4 | `host_id` (PK), `host_name` (unique), `host_fqdn`, `is_domain_controller`, `first_seen`, `last_seen`, `event_count`, `dataset_count` |
+| `gold.dim_users` | account | 19 | `user_id` (PK), `account_name` (unique, `domain\user`), `user_name`, `domain`, `is_machine_account`, `is_builtin_account`, `first_seen`, `last_seen`, `logon_count`, `failed_logon_count`, `last_successful_logon` |
+| `gold.dim_techniques` | ATT&CK technique | 6 | `technique_id` (PK), `technique_name`, `primary_tactic`, `tactics`, `sub_techniques`, `dataset_count`, `attack_url` |
+| `gold.fct_logons` | logon attempt | 103 | `logon_id` (PK), `event_time`, `event_date`, `host_id` → dim_hosts, `user_id` → dim_users, `technique_id` → dim_techniques, `dataset_id`, `is_success`, `logon_type`, `logon_type_name`, `source_ip`, `source_workstation`, `auth_package`, `failure_status`, `failure_sub_status`, `is_machine_account` |
+| `gold.fct_process_executions` | process start | 77 | `execution_id` (PK), `event_time`, `event_date`, `host_id`, `user_id`, `technique_id`, `dataset_id`, `process_name`, `process_path`, `command_line`, `parent_process_name`, `parent_process_path`, `parent_command_line`, `process_id`, `integrity_level`, `command_line_length`, `seen_by_sysmon`, `seen_by_security` |

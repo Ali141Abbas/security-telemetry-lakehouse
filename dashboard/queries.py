@@ -194,3 +194,69 @@ def top_processes(ids: list[str], limit: int = 10) -> pd.DataFrame:
         """,
         {"ids": ids, "limit": limit},
     )
+
+
+# --------------------------------------------------------------------------- gold
+def gold_ready() -> bool:
+    return bool(query("SELECT to_regclass('gold.fct_process_executions') IS NOT NULL AS ok").ok.iloc[0])
+
+
+def gold_status(ids: list[str]) -> pd.Series:
+    return query(
+        """
+        SELECT
+          (SELECT count(*) FROM gold.dim_hosts)                                              AS dim_hosts,
+          (SELECT count(*) FROM gold.dim_users)                                              AS dim_users,
+          (SELECT count(*) FROM gold.dim_techniques)                                         AS dim_techniques,
+          (SELECT count(*) FROM gold.fct_logons WHERE dataset_id = ANY(%(ids)s))             AS fct_logons,
+          (SELECT count(*) FROM gold.fct_process_executions WHERE dataset_id = ANY(%(ids)s)) AS fct_process_executions,
+          (SELECT count(*) FROM silver.stg_process_creations WHERE dataset_id = ANY(%(ids)s)) AS process_events,
+          (SELECT count(*) FROM gold.fct_process_executions
+             WHERE dataset_id = ANY(%(ids)s) AND seen_by_sysmon AND seen_by_security)        AS seen_by_both
+        """,
+        {"ids": ids},
+    ).iloc[0]
+
+
+def technique_host_matrix(ids: list[str]) -> pd.DataFrame:
+    """Logons + process executions per technique and host, from the gold star schema."""
+    return query(
+        """
+        WITH facts AS (
+            SELECT host_id, technique_id FROM gold.fct_logons WHERE dataset_id = ANY(%(ids)s)
+            UNION ALL
+            SELECT host_id, technique_id FROM gold.fct_process_executions WHERE dataset_id = ANY(%(ids)s)
+        )
+        SELECT t.technique_id || ' · ' || t.technique_name AS technique, h.host_name AS host, count(*) AS events
+        FROM facts f
+        JOIN gold.dim_hosts h USING (host_id)
+        JOIN gold.dim_techniques t USING (technique_id)
+        GROUP BY 1, 2
+        """,
+        {"ids": ids},
+    )
+
+
+def targeted_accounts(ids: list[str]) -> pd.DataFrame:
+    return query(
+        """
+        SELECT * FROM (
+        SELECT u.account_name,
+               CASE WHEN u.is_builtin_account THEN 'built-in'
+                    WHEN u.is_machine_account THEN 'machine' ELSE 'person' END       AS kind,
+               count(l.logon_id) FILTER (WHERE l.is_success)                         AS logons,
+               count(l.logon_id) FILTER (WHERE NOT l.is_success)                     AS failed,
+               (SELECT count(*) FROM gold.fct_process_executions p
+                 WHERE p.user_id = u.user_id AND p.dataset_id = ANY(%(ids)s))        AS processes,
+               count(DISTINCT l.host_id)                                             AS hosts
+        FROM gold.dim_users u
+        LEFT JOIN gold.fct_logons l ON l.user_id = u.user_id AND l.dataset_id = ANY(%(ids)s)
+        GROUP BY u.user_id, u.account_name, u.is_builtin_account, u.is_machine_account
+        HAVING count(l.logon_id) > 0
+            OR EXISTS (SELECT 1 FROM gold.fct_process_executions p
+                        WHERE p.user_id = u.user_id AND p.dataset_id = ANY(%(ids)s))
+        ) a
+        ORDER BY failed DESC, logons + processes DESC
+        """,
+        {"ids": ids},
+    )
