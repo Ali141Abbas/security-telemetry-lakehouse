@@ -122,6 +122,43 @@ GOLD_CHECKS: list[tuple[str, str]] = [
 ]
 
 
+MART_CHECKS: list[tuple[str, str]] = [
+    # ---------------------------------------------------------------- failed-logon bursts
+    ("mart_failed_logon_bursts: every burst crossed the threshold",
+     "SELECT count(*) FROM gold.mart_failed_logon_bursts WHERE peak_failures_10m < 5 OR failed_attempts < peak_failures_10m"),
+    ("mart_failed_logon_bursts: windows are well-formed",
+     "SELECT count(*) FROM gold.mart_failed_logon_bursts WHERE window_start > window_end OR source_key IS NULL"),
+    ("mart_failed_logon_bursts: pattern is spray or brute force",
+     "SELECT count(*) FROM gold.mart_failed_logon_bursts WHERE pattern NOT IN ('password_spray', 'brute_force')"),
+    ("mart_failed_logon_bursts: the T1110 password spray is detected",
+     """SELECT CASE WHEN EXISTS (SELECT 1 FROM gold.mart_failed_logon_bursts
+                                WHERE technique_id = 'T1110' AND pattern = 'password_spray') THEN 0 ELSE 1 END"""),
+    # ---------------------------------------------------------------- suspicious commands
+    ("mart_suspicious_commands: every row is a real process execution",
+     """SELECT count(*) FROM gold.mart_suspicious_commands m
+        WHERE NOT EXISTS (SELECT 1 FROM gold.fct_process_executions f WHERE f.execution_id = m.execution_id)"""),
+    ("mart_suspicious_commands: severity and rules are valid",
+     """SELECT count(*) FROM gold.mart_suspicious_commands
+        WHERE severity NOT IN ('critical','high','medium','low') OR cardinality(rule_ids) = 0"""),
+    ("mart_suspicious_commands: known attacks are caught (LSASS dump, encoded PowerShell, backdoor user, BITS download)",
+     """SELECT 4 - count(DISTINCT r) FROM gold.mart_suspicious_commands, unnest(rule_ids) r
+        WHERE r IN ('SC01', 'SC03', 'SC04', 'SC05')"""),
+    ("mart_suspicious_commands: routine Windows services are not flagged",
+     """SELECT count(*) FROM gold.mart_suspicious_commands
+        WHERE process_name IN ('svchost.exe', 'conhost.exe', 'searchprotocolhost.exe', 'dllhost.exe')"""),
+    # ---------------------------------------------------------------- technique summary
+    ("mart_technique_summary: one row per technique",
+     "SELECT abs((SELECT count(*) FROM gold.dim_techniques) - (SELECT count(*) FROM gold.mart_technique_summary))"),
+    ("mart_technique_summary: totals reconcile with the facts",
+     """SELECT abs((SELECT sum(process_executions) FROM gold.mart_technique_summary)
+                 - (SELECT count(*) FROM gold.fct_process_executions))
+             + abs((SELECT sum(logon_attempts) FROM gold.mart_technique_summary)
+                 - (SELECT count(*) FROM gold.fct_logons))"""),
+    ("mart_technique_summary: every simulated technique triggers at least one detection",
+     "SELECT count(*) FROM gold.mart_technique_summary WHERE NOT detected"),
+]
+
+
 @pytest.fixture(scope="module")
 def gold_built(conn):
     exists = conn.execute("SELECT to_regclass('gold.fct_process_executions') IS NOT NULL").fetchone()[0]
@@ -146,5 +183,14 @@ def test_silver(silver_built, sql):
 
 @pytest.mark.parametrize("sql", [c[1] for c in GOLD_CHECKS], ids=[c[0] for c in GOLD_CHECKS])
 def test_gold(gold_built, sql):
+    bad = gold_built.execute(sql).fetchone()[0]
+    assert bad == 0, f"{bad} offending rows"
+
+
+@pytest.mark.parametrize("sql", [c[1] for c in MART_CHECKS], ids=[c[0] for c in MART_CHECKS])
+def test_marts(gold_built, sql):
+    exists = gold_built.execute("SELECT to_regclass('gold.mart_technique_summary') IS NOT NULL").fetchone()[0]
+    if not exists:
+        pytest.skip("Marts not built yet: run python -m pipeline.run_sql")
     bad = gold_built.execute(sql).fetchone()[0]
     assert bad == 0, f"{bad} offending rows"
