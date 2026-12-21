@@ -50,8 +50,7 @@ pio.templates.default = "soc"
 # ------------------------------------------------------------------ CSS
 CSS = f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap');
-
+/* System fonts only: the dashboard makes no third-party requests. */
 html, body, [class*="css"], .stApp {{ font-family: {FONT}; }}
 .stApp {{
   background:

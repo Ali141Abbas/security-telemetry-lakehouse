@@ -18,7 +18,8 @@ EVENT_TIME = (
 
 
 def query(sql: str, params: dict | None = None) -> pd.DataFrame:
-    with connect() as conn, conn.cursor() as cur:
+    """Run a parameterised, read-only query. User input only ever travels as params."""
+    with connect("dashboard") as conn, conn.cursor() as cur:
         cur.execute(sql, params or {})
         cols = [c.name for c in cur.description]
         return pd.DataFrame(cur.fetchall(), columns=cols)

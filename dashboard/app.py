@@ -19,6 +19,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # allow `streamlit run dashboard/app.py`
 
 from dashboard import queries as q  # noqa: E402
+from ingestion.db import InsecureConnectionError  # noqa: E402
 from dashboard.attack import SOC_EVENTS, TACTICS, TECHNIQUES  # noqa: E402
 from dashboard.theme import (  # noqa: E402
     ACCENT, CSS, LAYER, SEQUENTIAL, SERIES, SEVERITY, SEVERITY_ICON, SHIELD_SVG, STATUS, TEXT_2, esc, fmt_int,
@@ -39,9 +40,10 @@ def html(markup: str) -> None:
 # --------------------------------------------------------------------------- data
 try:
     catalog = cached(q.datasets)()
-except psycopg.OperationalError as exc:
+except (psycopg.OperationalError, InsecureConnectionError) as exc:
+    # Show a generic message: connection errors can reveal hosts and user names.
     st.error("Can't reach PostgreSQL. Start it with `docker compose up -d`, then run the loader.")
-    st.caption(str(exc))
+    print(f"dashboard: database connection failed: {exc}", file=sys.stderr)
     st.stop()
 
 if catalog.empty:

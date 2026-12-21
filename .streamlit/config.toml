@@ -8,9 +8,18 @@ font = "sans serif"
 
 [server]
 headless = true
-
-[browser]
-gatherUsageStats = false
+# Listen on this machine only. To share the dashboard, put it behind an
+# authenticating reverse proxy rather than opening this port.
+address = "127.0.0.1"
+enableXsrfProtection = true
+enableCORS = true
+maxUploadSize = 1          # the app takes no uploads
+fileWatcherType = "none"   # no hot reload in a deployed dashboard
 
 [client]
 toolbarMode = "minimal"
+# Never show stack traces (they can leak hosts, paths and SQL) in the browser.
+showErrorDetails = "none"
+
+[browser]
+gatherUsageStats = false

@@ -19,6 +19,8 @@ import sys
 import time
 from pathlib import Path
 
+from psycopg import sql
+
 from ingestion.db import REPO_ROOT, connect
 
 SQL_DIR = REPO_ROOT / "sql"
@@ -51,7 +53,11 @@ def run(files: list[Path]) -> list[dict]:
                 conn.execute(path.read_text(encoding="utf-8"))
             ms = int((time.perf_counter() - started) * 1000)
             name = table_name(path)
-            rows = conn.execute(f"SELECT count(*) FROM {name}").fetchone()[0] if name else None
+            rows = None
+            if name:  # quote the schema and table as identifiers, never as raw text
+                schema, table = name.split(".", 1)
+                count_sql = sql.SQL("SELECT count(*) FROM {}.{}").format(sql.Identifier(schema), sql.Identifier(table))
+                rows = conn.execute(count_sql).fetchone()[0]
             results.append({"file": str(path.relative_to(REPO_ROOT)), "table": name, "rows": rows, "ms": ms})
             log.info("  ✓ %-42s %8s rows  %6d ms", path.relative_to(SQL_DIR),
                      f"{rows:,}" if rows is not None else "-", ms)

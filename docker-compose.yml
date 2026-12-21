@@ -1,21 +1,27 @@
 # Local PostgreSQL that mirrors the Amazon RDS setup (same major version).
 # Start:  docker compose up -d      Stop: docker compose down
+#
+# Security: the password comes from .env (never committed) and the port is
+# published on 127.0.0.1 only, so the database is not reachable from the network.
 services:
   postgres:
     image: postgres:16-alpine
     container_name: lakehouse-postgres
     environment:
-      POSTGRES_DB: lakehouse
-      POSTGRES_USER: lakehouse
-      POSTGRES_PASSWORD: lakehouse
+      POSTGRES_DB: ${PGDATABASE:-lakehouse}
+      POSTGRES_USER: ${PGUSER:-lakehouse}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in .env (copy .env.example)}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U lakehouse -d lakehouse"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       retries: 10
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   pgdata:
