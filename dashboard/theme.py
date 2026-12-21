@@ -23,6 +23,8 @@ ACCENT = "#338ced"          # categorical slot 1 (dark)
 SERIES = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
 SEQUENTIAL = ["#16223a", "#0f4a96", "#1b64be", "#338ced", "#6aabf1", "#b6d5f8"]  # near-surface -> bright
 STATUS = {"good": "#0aac23", "warning": "#fbb315", "serious": "#f18a59", "critical": "#dc3c3d"}
+SEVERITY = {"critical": STATUS["critical"], "high": STATUS["serious"], "medium": STATUS["warning"], "low": "#9aa3b5"}
+SEVERITY_ICON = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "⚪"}
 LAYER = {"bronze": "#c98a4b", "silver": "#b8c2d3", "gold": "#e3b341"}  # branding, not data
 
 FONT = "Inter, 'Segoe UI', system-ui, -apple-system, sans-serif"
@@ -127,6 +129,28 @@ section[data-testid="stSidebar"] {{ background: {SURFACE}; border-right: 1px sol
 .finding b {{ color:{TEXT}; font-weight:600; }}
 .finding div {{ color:{TEXT_2}; font-size:.86rem; line-height:1.45; }}
 .finding code {{ font-family:{MONO}; font-size:.78rem; color:{TEXT}; background:{SURFACE_2}; padding:1px 5px; border-radius:4px; }}
+
+/* detection alerts */
+.alert {{ background:{SURFACE}; border:1px solid {BORDER}; border-left:4px solid var(--sev); border-radius:12px;
+  padding:14px 16px; margin-bottom:10px; }}
+.alert .hd {{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }}
+.alert .sev {{ font-size:.7rem; font-weight:700; letter-spacing:.05em; padding:2px 8px; border-radius:999px;
+  color:var(--sev); border:1px solid var(--sev); text-transform:uppercase; }}
+.alert .ttl {{ font-weight:650; color:{TEXT}; }}
+.alert .when {{ color:{TEXT_2}; font-size:.8rem; margin-left:auto; font-family:{MONO}; }}
+.alert .body {{ color:{TEXT_2}; font-size:.86rem; margin-top:6px; line-height:1.5; }}
+.alert .body b {{ color:{TEXT}; }}
+.chip {{ display:inline-block; font-family:{MONO}; font-size:.74rem; color:{TEXT}; background:{SURFACE_2};
+  border:1px solid {BORDER}; border-radius:6px; padding:1px 7px; margin:4px 4px 0 0; }}
+.tech-row {{ display:grid; grid-template-columns: 58px 1fr auto; gap:12px; align-items:center; padding:9px 0;
+  border-bottom:1px solid {BORDER}; }}
+.tech-row:last-child {{ border-bottom:none; }}
+.tech-row .tid {{ font-family:{MONO}; font-size:.8rem; color:{TEXT}; }}
+.tech-row .nm {{ color:{TEXT}; font-size:.88rem; font-weight:600; }}
+.tech-row .sub {{ color:{TEXT_2}; font-size:.76rem; }}
+.tech-row .det {{ font-size:.72rem; font-weight:700; padding:2px 8px; border-radius:999px; white-space:nowrap; }}
+.det.yes {{ background:rgba(10,172,35,.15); color:#4fd162; border:1px solid rgba(10,172,35,.4); }}
+.det.no {{ background:rgba(251,179,21,.12); color:{STATUS['warning']}; border:1px solid rgba(251,179,21,.4); }}
 
 div[data-testid="stPlotlyChart"] {{ background:{SURFACE}; border:1px solid {BORDER}; border-radius:14px; padding:0; overflow:hidden; }}
 div[data-testid="stDataFrame"] {{ border:1px solid {BORDER}; border-radius:12px; overflow:hidden; }}

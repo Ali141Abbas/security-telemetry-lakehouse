@@ -21,7 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # allow `streamlit
 from dashboard import queries as q  # noqa: E402
 from dashboard.attack import SOC_EVENTS, TACTICS, TECHNIQUES  # noqa: E402
 from dashboard.theme import (  # noqa: E402
-    ACCENT, CSS, LAYER, SEQUENTIAL, SERIES, SHIELD_SVG, STATUS, TEXT_2, esc, fmt_int, kpi, section,
+    ACCENT, CSS, LAYER, SEQUENTIAL, SERIES, SEVERITY, SEVERITY_ICON, SHIELD_SVG, STATUS, TEXT_2, esc, fmt_int,
+    kpi, section,
 )
 
 st.set_page_config(page_title="Security Telemetry Lakehouse", page_icon="🛡️", layout="wide")
@@ -65,7 +66,7 @@ with st.sidebar:
     )
     st.caption("Data: [OTRF Security-Datasets](https://github.com/OTRF/Security-Datasets) · "
                "Windows Security, Sysmon and PowerShell logs recorded during simulated attacks.")
-    if st.button("↻ Refresh data", use_container_width=True):
+    if st.button("↻ Refresh data", width="stretch"):
         st.cache_data.clear()
         st.rerun()
 
@@ -77,7 +78,8 @@ audit = cached(q.load_stats)(ids)
 qf = cached(q.quality_findings)(ids)
 silver = cached(q.silver_status)(ids) if cached(q.silver_ready)() else None
 gold = cached(q.gold_status)(ids) if silver is not None and cached(q.gold_ready)() else None
-phase = 3 if gold is not None else 2 if silver is not None else 1
+marts = gold is not None and cached(q.marts_ready)()
+phase = 4 if marts else 3 if gold is not None else 2 if silver is not None else 1
 
 # --------------------------------------------------------------------------- hero
 html(f"""
@@ -90,7 +92,7 @@ html(f"""
   </div>
 </div>
 <div style="margin:10px 0 4px">
-  <span class="pill"><span class="dot"></span>{["Bronze layer live", "Bronze + silver live", "Bronze, silver + gold live"][phase - 1]}</span>
+  <span class="pill"><span class="dot"></span>{["Bronze layer live", "Bronze + silver live", "Bronze, silver + gold live", "Detections live"][phase - 1]}</span>
   <span class="pill">Phase {phase} of 7</span>
   <span class="pill">PostgreSQL · Python · SQL</span>
 </div>
@@ -108,7 +110,7 @@ else:
     silver_meta = "4 staging tables"
 if gold is not None:
     gold_badge, gold_cls = '<span class="badge live">LIVE</span>', "stage"
-    gold_meta = f"3 dims · 2 facts · marts next"
+    gold_meta = "3 dims · 2 facts · 3 marts" if marts else "3 dims · 2 facts · marts next"
 else:
     gold_badge, gold_cls = '<span class="badge next">PHASES 3–4</span>', "stage pending"
     gold_meta = "8 tables"
@@ -184,7 +186,7 @@ with left:
     ))
     fig.update_layout(height=340, barcornerradius=4,                       xaxis=dict(showgrid=True, title=None, range=[0, d.events.max() * 1.18]),
                       yaxis=dict(title=None, tickfont=dict(size=12)))
-    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
 with right:
     html(section("Log channels", "where the events came from"))
@@ -198,7 +200,7 @@ with right:
     ))
     fig.update_layout(height=340, barcornerradius=4,                       xaxis=dict(type="log", title=None, showgrid=True, range=[0, math.log10(ch.events.max()) + 0.6]),
                       yaxis=dict(title=None))
-    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
 html(section("Attack activity", "events per 5 seconds since each recording started; bursts show the attack running"))
 act = cached(q.activity)(ids)
@@ -215,7 +217,7 @@ if not act.empty:
     ))
     fig.update_layout(height=320, xaxis=dict(title="seconds since recording start", ticksuffix="s", showgrid=False),
                       yaxis=dict(showgrid=False, title=None))
-    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
 # --------------------------------------------------------------------------- catalog
 html(section("Dataset catalog", "each recording simulates one ATT&CK technique"))
@@ -291,7 +293,7 @@ if silver is not None:
                           margin=dict(t=48, l=24), legend=dict(orientation="h", x=1, xanchor="right", y=1.16),
                           xaxis=dict(title=None, range=[0, lo.attempts.max() * 1.2 if not lo.empty else 1]),
                           yaxis=dict(title=None, categoryorder="total ascending"))
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
     with right:
         tp = cached(q.top_processes)(ids).sort_values("starts")
         fig = go.Figure(go.Bar(
@@ -303,7 +305,7 @@ if silver is not None:
                           title=dict(text="Most-launched processes · 4688 and Sysmon 1", font=dict(size=14), x=0.01),
                           xaxis=dict(title=None, range=[0, tp.starts.max() * 1.2 if not tp.empty else 1]),
                           yaxis=dict(title=None, tickfont=dict(family="JetBrains Mono, monospace", size=12)))
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
 # --------------------------------------------------------------------------- gold
 if gold is not None:
@@ -339,12 +341,12 @@ if gold is not None:
                               title=dict(text="Technique × host · logons and process executions (wks = workstation)", font=dict(size=14), x=0.01),
                               xaxis=dict(showgrid=False, side="bottom", tickangle=0, tickfont=dict(family="JetBrains Mono, monospace", size=10)),
                               yaxis=dict(showgrid=False, title=None))
-            st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+            st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
     with right:
         acc = cached(q.targeted_accounts)(ids)
         top = int(max(acc.logons.max(), acc.processes.max(), 1)) if not acc.empty else 1
         st.dataframe(
-            acc.drop(columns=["hosts", "kind"]), hide_index=True, use_container_width=True, height=330,
+            acc.drop(columns=["hosts", "kind"]), hide_index=True, width="stretch", height=330,
             column_config={
                 "account_name": st.column_config.TextColumn("Account", width=150),
                 "logons": st.column_config.ProgressColumn("Logons", format="%d", min_value=0, max_value=top, width=105),
@@ -353,6 +355,66 @@ if gold is not None:
             },
         )
         st.caption("Accounts sorted by failed logons. In the T1110 dataset, seven accounts each fail once within 12 ms on workstation5: a password spray.")
+
+# --------------------------------------------------------------------------- detections
+if marts:
+    bursts = cached(q.failed_logon_bursts)(ids)
+    sus = cached(q.suspicious_commands)(ids)
+    tsum = cached(q.technique_summary)(ids)
+    html(section("Detections", "SQL rules over gold: window-function burst detection and command-line pattern matching"))
+    cols = st.columns(4)
+    det_cards = [
+        ("Suspicious commands", fmt_int(len(sus)), f"{fmt_int((sus.severity == 'critical').sum())} critical", STATUS["critical"]),
+        ("Failed-logon bursts", fmt_int(len(bursts)), "5+ failures in 10 min", STATUS["serious"]),
+        ("Accounts sprayed", fmt_int(bursts.distinct_users.sum() if not bursts.empty else 0), "targeted inside a burst", STATUS["warning"]),
+        ("Techniques detected", f"{int(tsum.detected.sum())}/{len(tsum)}", "simulations caught by a rule",
+         STATUS["good"] if len(tsum) and tsum.detected.all() else STATUS["warning"]),
+    ]
+    for col, (label, value, sub, color) in zip(cols, det_cards):
+        with col:
+            html(kpi(label, value, sub, color))
+    st.write("")
+    left, right = st.columns([1, 1.25])
+    with left:
+        for b in bursts.itertuples():
+            sev = SEVERITY["critical"] if b.distinct_users >= 5 else SEVERITY["high"]
+            label = "Password spray" if b.pattern == "password_spray" else "Brute force"
+            src = f"host <b>{esc(b.source_key)}</b> (no source IP: local logons)" if b.source_type == "host" \
+                else f"IP <b>{esc(b.source_key)}</b>"
+            chips = "".join(f'<span class="chip">{esc(u)}</span>' for u in (b.targeted_users or "").split(", "))
+            outcome = "A later logon by a targeted account <b>succeeded</b>." if b.followed_by_success \
+                else "No targeted account logged on successfully afterwards."
+            html(f"""<div class="alert" style="--sev:{sev}">
+            <div class="hd"><span class="sev">{label}</span><span class="ttl">{fmt_int(b.failed_attempts)} failed logons · {fmt_int(b.distinct_users)} accounts</span>
+            <span class="when">{b.window_start:%Y-%m-%d %H:%M:%S} UTC</span></div>
+            <div class="body">From {src} in <b>{float(b.duration_seconds) * 1000:.0f} ms</b> · {esc(b.technique_id)} · {outcome}<br>{chips}</div></div>""")
+        if bursts.empty:
+            st.info("No failed-logon bursts in the selected datasets.")
+        rows = "".join(
+            f"""<div class="tech-row"><span class="tid">{esc(t.technique_id)}</span>
+            <div><div class="nm">{esc(t.technique_name)}</div>
+            <div class="sub">{esc(t.primary_tactic)} · {fmt_int(t.total_events)} events · {fmt_int(t.hosts)} hosts · {fmt_int(t.suspicious_commands)} commands · {fmt_int(t.failed_logon_bursts)} bursts</div></div>
+            <span class="det {'yes' if t.detected else 'no'}">{'✓ DETECTED' if t.detected else '! MISSED'}</span></div>"""
+            for t in tsum.itertuples())
+        html(f'<div class="card" style="min-height:0;padding:6px 16px"><div class="kpi-label" style="margin:10px 0 2px">Coverage · mart_technique_summary</div>{rows}</div>')
+    with right:
+        view = sus.assign(severity=sus.severity.map(lambda s: f"{SEVERITY_ICON.get(s, '')} {s}"))
+        st.dataframe(
+            view[["severity", "event_time", "host", "account", "lineage", "rules", "command_line"]],
+            hide_index=True, width="stretch", height=min(560, 38 + 35 * max(len(view), 3)),
+            column_config={
+                "severity": st.column_config.TextColumn("Severity", width=95),
+                "event_time": st.column_config.DatetimeColumn("Time (UTC)", format="MM-DD HH:mm:ss", width=110),
+                "host": st.column_config.TextColumn("Host", width=105),
+                "account": st.column_config.TextColumn("Account", width=130),
+                "lineage": st.column_config.TextColumn("Parent > process", width=170),
+                "rules": st.column_config.TextColumn("Rules", width=85,
+                    help="SC01 encoded PowerShell · SC02 hidden PowerShell · SC03 LOLBin download · SC04 LSASS dump · "
+                         "SC05 account created · SC06 WMIC remote exec · SC07 script host · SC08 offensive tool · SC09 WMI-spawned shell"),
+                "command_line": st.column_config.TextColumn("Command line", width="large"),
+            },
+        )
+        st.caption("Search with the 🔍 icon on the table. Hover a column header for rule definitions.")
 
 # --------------------------------------------------------------------------- explorer
 html(section("Raw event explorer", "peek at bronze rows exactly as recorded"))
@@ -365,7 +427,7 @@ with c2:
 sample = cached(q.sample_events)(ids, options[pick])
 st.dataframe(
     sample.drop(columns=["payload"]),
-    use_container_width=True, hide_index=True, height=320,
+    width="stretch", hide_index=True, height=320,
     column_config={
         "event_time": st.column_config.DatetimeColumn("Time (UTC)", format="YYYY-MM-DD HH:mm:ss"),
         "dataset_id": "Dataset", "hostname": "Host", "channel": "Channel",
@@ -378,7 +440,7 @@ if not sample.empty:
         st.json(sample.iloc[0].payload, expanded=False)
 
 with st.expander("Load audit · bronze.load_audit"):
-    st.dataframe(audit, use_container_width=True, hide_index=True)
+    st.dataframe(audit, width="stretch", hide_index=True)
 
 html("""<div class="footer">Built with Python, PostgreSQL and Streamlit ·
 Data: <a href="https://github.com/OTRF/Security-Datasets">OTRF Security-Datasets</a> ·

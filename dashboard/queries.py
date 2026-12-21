@@ -260,3 +260,52 @@ def targeted_accounts(ids: list[str]) -> pd.DataFrame:
         """,
         {"ids": ids},
     )
+
+
+# --------------------------------------------------------------------------- detections
+def marts_ready() -> bool:
+    return bool(query("SELECT to_regclass('gold.mart_technique_summary') IS NOT NULL AS ok").ok.iloc[0])
+
+
+def failed_logon_bursts(ids: list[str]) -> pd.DataFrame:
+    return query(
+        """
+        SELECT b.burst_id, b.pattern, b.source_type, b.source_key, h.host_name, b.technique_id,
+               b.window_start, b.window_end, b.duration_seconds, b.failed_attempts,
+               b.peak_failures_10m, b.distinct_users, b.targeted_users, b.followed_by_success
+        FROM gold.mart_failed_logon_bursts b
+        JOIN gold.dim_hosts h USING (host_id)
+        WHERE b.technique_id IN (SELECT technique_id FROM bronze.raw_dataset_metadata
+                                 WHERE dataset_id = ANY(%(ids)s))
+        ORDER BY b.window_start
+        """,
+        {"ids": ids},
+    )
+
+
+def suspicious_commands(ids: list[str]) -> pd.DataFrame:
+    return query(
+        """
+        SELECT m.severity, m.severity_rank, m.event_time, h.host_name AS host, u.account_name AS account,
+               m.lineage, m.rule_names, array_to_string(m.rule_ids, ', ') AS rules,
+               m.technique_id, m.command_line
+        FROM gold.mart_suspicious_commands m
+        JOIN gold.dim_hosts h USING (host_id)
+        JOIN gold.dim_users u USING (user_id)
+        WHERE m.dataset_id = ANY(%(ids)s)
+        ORDER BY m.severity_rank DESC, m.event_time
+        """,
+        {"ids": ids},
+    )
+
+
+def technique_summary(ids: list[str]) -> pd.DataFrame:
+    return query(
+        """
+        SELECT * FROM gold.mart_technique_summary
+        WHERE technique_id IN (SELECT technique_id FROM bronze.raw_dataset_metadata
+                               WHERE dataset_id = ANY(%(ids)s))
+        ORDER BY total_events DESC
+        """,
+        {"ids": ids},
+    )
