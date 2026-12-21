@@ -10,10 +10,10 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![AWS RDS](https://img.shields.io/badge/AWS-RDS-FF9900?logo=amazonaws&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-FF4B4B?logo=streamlit&logoColor=white)
-![pytest](https://img.shields.io/badge/tests-54%20passing-0aac23?logo=pytest&logoColor=white)
+![pytest](https://img.shields.io/badge/tests-75%20passing-0aac23?logo=pytest&logoColor=white)
 ![MITRE ATT&CK](https://img.shields.io/badge/MITRE-ATT%26CK-c0392b)
 
-<img src="docs/images/dashboard-overview.png" alt="SOC dashboard overview" width="100%">
+<img src="docs/images/dashboard-detections.png" alt="Detections: password spray alert, technique coverage and suspicious commands" width="100%">
 
 </div>
 
@@ -35,7 +35,8 @@ with SQL, test it, and present it.
 | **Data** | [OTRF Security-Datasets](https://github.com/OTRF/Security-Datasets): 7 attack recordings, each labelled with its MITRE ATT&CK technique |
 | **Warehouse** | PostgreSQL 16 (local Docker or Amazon RDS free tier) with `bronze`, `silver` and `gold` schemas |
 | **Pipeline** | Plain Python and SQL files. No heavy frameworks, so every line is explainable |
-| **Quality** | pytest for the loader plus **38 SQL data-quality checks** on silver and gold |
+| **Quality** | **49 SQL data-quality checks** on silver and gold, plus unit tests for the loader and every detection rule |
+| **Detection** | Window-function burst detection and 9 command-line rules, mapped to MITRE ATT&CK |
 | **Dashboard** | Streamlit + Plotly, dark SOC theme with a colorblind-safe palette |
 
 ## Architecture
@@ -74,6 +75,9 @@ a transformation has a bug. Design decisions and trade-offs are in
 <td width="50%"><img src="docs/images/dashboard-quality.png" alt="Data-quality findings and silver preview"><br><sub><b>Bronze → silver, measured live.</b> Each raw-data issue and its state after the silver models, plus first answers from silver.</sub></td>
 </tr>
 <tr>
+<td colspan="2"><img src="docs/images/dashboard-overview.png" alt="Pipeline status and headline numbers"><br><sub><b>Overview.</b> Medallion pipeline status, headline numbers and the SOC event IDs the warehouse models.</sub></td>
+</tr>
+<tr>
 <td colspan="2"><img src="docs/images/dashboard-gold.png" alt="Gold star schema: technique by host and targeted accounts"><br><sub><b>Gold: who was targeted, and how.</b> The star schema answers the core question: which techniques hit which hosts, and which accounts were targeted (the password spray stands out).</sub></td>
 </tr>
 <tr>
@@ -95,7 +99,7 @@ docker compose up -d                 # local PostgreSQL 16
 python -m ingestion.download         # ~4 MB of zipped logs from OTRF
 python -m ingestion.load_bronze      # 51,320 events into bronze in ~4 s
 python -m pipeline.run_sql           # build silver and gold from SQL files (~1.3 s)
-python -m pytest -v                  # 54 tests
+python -m pytest -v                  # 75 tests
 streamlit run dashboard/app.py       # http://localhost:8501
 ```
 
@@ -104,7 +108,7 @@ Or with `make`: `make db all dashboard`.
 `run_sql.py` runs every numbered file under `sql/` in order (`00` setup, `1x` silver, `2x`–`3x` gold), each in its own transaction:
 
 ```text
-Running 11 SQL files
+Running 14 SQL files
   ✓ 00_schemas.sql                                    - rows       1 ms
   ✓ bronze/01_raw_tables.sql                          - rows       0 ms
   ✓ silver/10_stg_events.sql                     51,320 rows    1275 ms
@@ -116,7 +120,10 @@ Running 11 SQL files
   ✓ gold/22_dim_techniques.sql                        6 rows       2 ms
   ✓ gold/25_fct_logons.sql                          103 rows       3 ms
   ✓ gold/26_fct_process_executions.sql               77 rows       4 ms
-Done in 1.3s
+  ✓ gold/30_mart_failed_logon_bursts.sql              1 rows       2 ms
+  ✓ gold/31_mart_suspicious_commands.sql             12 rows       5 ms
+  ✓ gold/32_mart_technique_summary.sql                6 rows      28 ms
+Done in 1.4s
 ```
 
 To use **Amazon RDS** instead, point `PGHOST` at your instance endpoint and set
@@ -129,13 +136,16 @@ To use **Amazon RDS** instead, point `PGHOST` at your instance endpoint and set
 | Events loaded into bronze | **51,320** |
 | Attack datasets / ATT&CK techniques | **7 / 6** |
 | Bronze load time (COPY, 7 files) | **≈ 4 s** |
-| Silver + gold build time (9 models) | **≈ 1.3 s** |
+| Silver + gold build time (12 models) | **≈ 1.4 s** |
 | Silver rows: logons / process events / connections | **103 / 129 / 328** |
 | Gold: hosts / accounts / techniques | **4 / 19 / 6** |
 | Gold: logon attempts / process executions (de-duplicated) | **103 / 77** |
+| Suspicious commands flagged (critical) | **12 (6)** |
+| Failed-logon bursts | **1** password spray, 7 accounts in 12 ms |
+| ATT&CK techniques caught by at least one rule | **6 / 6** |
 | Malformed lines rejected | **0** |
 | Re-load duplicates | **0** (verified by test) |
-| Tests passing (13 loader, 3 runner, 38 data-quality) | **54** |
+| Tests passing (13 loader, 3 runner, 49 data-quality, 10 detection-rule) | **75** |
 
 ## Data model
 
@@ -152,11 +162,49 @@ represents) is decided first.
 | Silver | `stg_network_connections` | connection (Sysmon 3) | ✅ 2 |
 | Gold | `dim_hosts`, `dim_users`, `dim_techniques` | host / user account / ATT&CK technique | ✅ 3 |
 | Gold | `fct_logons`, `fct_process_executions` | logon attempt / process start, linked to dims | ✅ 3 |
-| Gold | `mart_failed_logon_bursts` | source IP and 10-minute window with 5+ failures | 4 |
-| Gold | `mart_suspicious_commands` | process start matching a known-bad pattern | 4 |
-| Gold | `mart_technique_summary` | technique, with event, host and user counts | 4 |
+| Gold | `mart_failed_logon_bursts` | source (IP, or host for local logons) and burst window with 5+ failures in 10 minutes | ✅ 4 |
+| Gold | `mart_suspicious_commands` | process start matching a known-bad pattern | ✅ 4 |
+| Gold | `mart_technique_summary` | technique, with event, host and user counts | ✅ 4 |
 
 Field-level details, profiled from the real data: [docs/data-dictionary.md](docs/data-dictionary.md).
+
+## Detections
+
+Two kinds of detection run as plain SQL over the gold layer.
+
+**Failed-logon bursts.** A sliding window counts each source's failures in the
+next 10 minutes, then gaps-and-islands merges overlapping windows into one burst:
+
+```sql
+count(*) OVER (
+    PARTITION BY source_key ORDER BY event_time
+    RANGE BETWEEN CURRENT ROW AND '10 minutes'::interval FOLLOWING
+) AS failures_next_10m
+```
+
+The source is the IP address, falling back to the host for local logons. Many
+accounts with one try each is labelled a password spray, and few accounts with
+many tries is labelled brute force.
+
+**Suspicious commands.** Nine rules, kept as data in the SQL file, match process
+command lines and parent → child lineage:
+
+| Rule | Detects | Severity | ATT&CK |
+|---|---|---|---|
+| SC01 | Encoded PowerShell (`-enc`) | critical | T1059.001 |
+| SC02 | Hidden or non-interactive PowerShell | high | T1059.001 |
+| SC03 | File download with bitsadmin, certutil or WebClient | high | T1105 |
+| SC04 | LSASS memory dump (comsvcs MiniDump, procdump) | critical | T1003.001 |
+| SC05 | Account created with `net user /add` | high | T1136.001 |
+| SC06 | Remote process creation with WMIC | high | T1047 |
+| SC07 | wscript/cscript running a script file | medium | T1059.005 |
+| SC08 | Known offensive tool names | medium | – |
+| SC09 | Shell or `net` spawned by `wmiprvse.exe` | high | T1047 |
+
+Every rule has unit tests with commands that must and must not match. Those
+tests caught a real bug: in PostgreSQL regular expressions `\b` means
+*backspace*, not a word boundary (that's `\y`), so two rules silently matched
+nothing until they were fixed.
 
 ## What the raw data revealed
 
@@ -193,12 +241,13 @@ security-telemetry-lakehouse/
 │   ├── 00_schemas.sql        # bronze, silver, gold
 │   ├── bronze/01_raw_tables.sql
 │   ├── silver/10_…13_*.sql   # one CREATE TABLE AS per staging model
-│   └── gold/20_…26_*.sql     # dimensions and facts (marts in Phase 4)
+│   └── gold/20_…32_*.sql     # dimensions, facts and detection marts
 ├── pipeline/run_sql.py       # runs every numbered .sql file in order
 ├── tests/
 │   ├── test_load_bronze.py   # parsing, idempotency, row counts, audit
 │   ├── test_run_sql.py       # file discovery and ordering
-│   └── test_data_quality.py  # 38 SQL checks: nulls, keys, relationships, completeness
+│   ├── test_data_quality.py  # 49 SQL checks: nulls, keys, relationships, completeness
+│   └── test_detection_rules.py # must-match / must-not-match cases per rule
 ├── dashboard/                # Streamlit app, theme, queries
 ├── docs/                     # architecture, roadmap, data dictionary, screenshots
 ├── docker-compose.yml        # local PostgreSQL 16
@@ -212,8 +261,8 @@ security-telemetry-lakehouse/
 | 1 | Foundation, bronze layer, loader tests, dashboard shell | ✅ |
 | 2 | Silver layer and `run_sql.py` | ✅ |
 | 3 | Gold dimensions and facts | ✅ |
-| 4 | Detection marts (window functions, suspicious commands) | ⏳ |
-| 5 | Five-view SOC dashboard on gold | ○ |
+| 4 | Detection marts (window functions, suspicious commands) | ✅ |
+| 5 | Five-view SOC dashboard on gold | ⏳ |
 | 6 | One-command runs, GitHub Actions CI, Amazon RDS | ○ |
 | 7 | Final polish and write-up | ○ |
 

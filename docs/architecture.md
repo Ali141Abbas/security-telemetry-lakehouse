@@ -135,6 +135,26 @@ one technique, so every event in it, including background noise, inherits that
 label. That's honest for "which techniques were simulated against which hosts",
 but it isn't per-event detection. The Phase 4 marts add rule-based detection on top.
 
+## Detection design decisions (Phase 4)
+
+**Detections are SQL tables, not dashboard code.** The marts are built and tested
+like any other model, so an API or an AI agent gets exactly the same answers.
+
+**Window functions over self-joins.** `count(*) OVER (... RANGE BETWEEN CURRENT
+ROW AND '10 minutes' FOLLOWING)` counts every failure's next 10 minutes in one
+pass. A self-join would be quadratic.
+
+**Gaps-and-islands.** A long attack produces many overlapping windows. A running
+`sum()` of "gap ≥ 10 minutes" flags gives each burst one ID, so the mart has one
+row per attack, not dozens.
+
+**Rules as data.** Each rule is a row of `(id, name, severity, ATT&CK hint, field,
+regex)`. Adding a detection is a one-line change with tests next to it.
+
+**Test both directions.** Each rule has commands it must match and benign ones it
+must not. Real data alone would never have shown the `\b` bug, because the
+encoded-PowerShell rule still matched through another alternative.
+
 ## Where it runs
 
 The same code runs against a local Docker Postgres or a free-tier Amazon RDS

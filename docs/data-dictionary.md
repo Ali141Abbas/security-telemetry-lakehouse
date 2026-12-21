@@ -91,3 +91,11 @@ All silver tables carry `raw_event_id` (primary key, traceable back to bronze),
 | `gold.dim_techniques` | ATT&CK technique | 6 | `technique_id` (PK), `technique_name`, `primary_tactic`, `tactics`, `sub_techniques`, `dataset_count`, `attack_url` |
 | `gold.fct_logons` | logon attempt | 103 | `logon_id` (PK), `event_time`, `event_date`, `host_id` → dim_hosts, `user_id` → dim_users, `technique_id` → dim_techniques, `dataset_id`, `is_success`, `logon_type`, `logon_type_name`, `source_ip`, `source_workstation`, `auth_package`, `failure_status`, `failure_sub_status`, `is_machine_account` |
 | `gold.fct_process_executions` | process start | 77 | `execution_id` (PK), `event_time`, `event_date`, `host_id`, `user_id`, `technique_id`, `dataset_id`, `process_name`, `process_path`, `command_line`, `parent_process_name`, `parent_process_path`, `parent_command_line`, `process_id`, `integrity_level`, `command_line_length`, `seen_by_sysmon`, `seen_by_security` |
+
+## Detection marts
+
+| Table | Grain | Rows | Key columns |
+|---|---|---:|---|
+| `gold.mart_failed_logon_bursts` | source and burst window with 5+ failures in 10 min | 1 | `burst_id` (PK), `source_type` (`ip`/`host`), `source_key`, `host_id`, `technique_id`, `window_start`, `window_end`, `duration_seconds`, `failed_attempts`, `peak_failures_10m`, `distinct_users`, `targeted_users`, `pattern` (`password_spray`/`brute_force`), `followed_by_success` |
+| `gold.mart_suspicious_commands` | flagged process start | 12 | `execution_id` (PK → fct_process_executions), `event_time`, `host_id`, `user_id`, `technique_id`, `process_name`, `parent_process_name`, `lineage`, `command_line`, `rule_ids`, `rule_names`, `rules_matched`, `severity`, `severity_rank`, `attack_hints` |
+| `gold.mart_technique_summary` | ATT&CK technique | 6 | `technique_id` (PK), `technique_name`, `primary_tactic`, `tactics`, `total_events`, `hosts`, `users`, `logon_attempts`, `failed_logons`, `process_executions`, `suspicious_commands`, `critical_commands`, `failed_logon_bursts`, `detected`, `first_seen`, `last_seen`, `attack_url` |

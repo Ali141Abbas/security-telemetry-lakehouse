@@ -9,8 +9,8 @@ that pass, and small commits.
 | 1 | **Foundation and bronze** | Repo scaffold, local Postgres, `download.py`, idempotent `load_bronze.py`, 13 loader tests, Phase 1 dashboard | ✅ Done |
 | 2 | **Silver layer** | `run_sql.py` runner; `stg_events`, `stg_logons`, `stg_process_creations`, `stg_network_connections`; null and valid-value checks | ✅ Done |
 | 3 | **Gold dimensions and facts** | `dim_hosts`, `dim_users`, `dim_techniques`, `fct_logons`, `fct_process_executions`; unique-key and relationship checks | ✅ Done |
-| 4 | **Detection marts** | `mart_failed_logon_bursts` (window functions), `mart_suspicious_commands`, `mart_technique_summary`; 25+ checks passing | ⏳ Next |
-| 5 | **SOC dashboard** | Five views from the brief reading only gold, one global host and technique filter | ○ |
+| 4 | **Detection marts** | `mart_failed_logon_bursts` (window functions), `mart_suspicious_commands`, `mart_technique_summary`; 25+ checks passing | ✅ Done |
+| 5 | **SOC dashboard** | Five views from the brief reading only gold, one global host and technique filter | ⏳ Next |
 | 6 | **One command, CI and AWS** | `run_all.py`, GitHub Actions against a throwaway Postgres, Amazon RDS free-tier guide | ○ |
 | 7 | **Showcase** | Final screenshots, real numbers, resume bullet, interview prep, write-up | ○ |
 
@@ -61,3 +61,19 @@ that pass, and small commits.
 
 - The 7 failed logons have no source IP (local spray), so `mart_failed_logon_bursts` keys on source IP when present and on the host otherwise.
 - With only 7 failures, the brief's "5+ in 10 minutes" threshold catches the spray exactly once. Worth showing the threshold as a parameter.
+
+## Phase 4 checklist
+
+- [x] `mart_failed_logon_bursts`: sliding 10-minute window function, gaps-and-islands to merge windows, source falls back to host, spray vs brute-force label, "followed by success" flag
+- [x] `mart_suspicious_commands`: 9 rules as data (regex + field + severity + ATT&CK hint), one row per flagged execution with all matched rules
+- [x] `mart_technique_summary`: events, hosts, users, logons, executions, detections and a `detected` flag per technique
+- [x] 11 mart checks, including "known attacks are caught", "routine services are not flagged" and "every technique is detected" (49 data-quality checks total)
+- [x] 10 rule unit tests with positive and negative commands. They caught the PostgreSQL `\b` vs `\y` word-boundary bug
+- [x] Dashboard: detections section with burst alert, coverage list and severity-sorted command table
+
+**Done when:** all gold tables build and pass their checks. ✅ 75 tests passing.
+
+### Notes for Phase 5
+
+- The dashboard has grown section by section. Phase 5 reorganises it around the brief's five views, reading only gold, with host and technique filters next to the dataset filter.
+- The bronze and silver views move to a separate "Pipeline" page so the SOC page stays focused.
