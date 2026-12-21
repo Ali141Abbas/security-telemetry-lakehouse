@@ -1,6 +1,6 @@
 """Data-quality checks on the warehouse, written as SQL.
 
-Every check is a query that returns the number of BAD rows; the test passes
+Silver and gold checks. Every check is a query that returns the number of BAD rows; the test passes
 when that number is 0. This is the same idea as a dbt test, so moving to dbt
 later is mostly copy and paste.
 
@@ -69,6 +69,67 @@ SILVER_CHECKS: list[tuple[str, str]] = [
 ]
 
 
+GOLD_CHECKS: list[tuple[str, str]] = [
+    # ---------------------------------------------------------------- uniqueness
+    ("dim_hosts: host_name is unique",
+     "SELECT count(*) FROM (SELECT host_name FROM gold.dim_hosts GROUP BY 1 HAVING count(*) > 1) d"),
+    ("dim_users: account_name is unique",
+     "SELECT count(*) FROM (SELECT account_name FROM gold.dim_users GROUP BY 1 HAVING count(*) > 1) d"),
+    ("dim_techniques: technique_id is unique",
+     "SELECT count(*) FROM (SELECT technique_id FROM gold.dim_techniques GROUP BY 1 HAVING count(*) > 1) d"),
+    ("fct_logons: logon_id is unique",
+     "SELECT count(*) FROM (SELECT logon_id FROM gold.fct_logons GROUP BY 1 HAVING count(*) > 1) d"),
+    ("fct_process_executions: execution_id is unique",
+     "SELECT count(*) FROM (SELECT execution_id FROM gold.fct_process_executions GROUP BY 1 HAVING count(*) > 1) d"),
+    # ---------------------------------------------------------------- relationships
+    ("fct_logons: every row points to an existing host, user and technique",
+     """SELECT count(*) FROM gold.fct_logons f
+        WHERE NOT EXISTS (SELECT 1 FROM gold.dim_hosts h WHERE h.host_id = f.host_id)
+           OR NOT EXISTS (SELECT 1 FROM gold.dim_users u WHERE u.user_id = f.user_id)
+           OR NOT EXISTS (SELECT 1 FROM gold.dim_techniques t WHERE t.technique_id = f.technique_id)"""),
+    ("fct_process_executions: every row points to an existing host, user and technique",
+     """SELECT count(*) FROM gold.fct_process_executions f
+        WHERE NOT EXISTS (SELECT 1 FROM gold.dim_hosts h WHERE h.host_id = f.host_id)
+           OR NOT EXISTS (SELECT 1 FROM gold.dim_users u WHERE u.user_id = f.user_id)
+           OR NOT EXISTS (SELECT 1 FROM gold.dim_techniques t WHERE t.technique_id = f.technique_id)"""),
+    # ---------------------------------------------------------------- completeness
+    ("fct_logons: no logon attempt is lost between silver and gold",
+     "SELECT abs((SELECT count(*) FROM silver.stg_logons) - (SELECT count(*) FROM gold.fct_logons))"),
+    ("fct_process_executions: every Sysmon 1 start is kept",
+     """SELECT count(*) FROM silver.stg_process_creations s
+        WHERE s.source = 'sysmon_1'
+          AND NOT EXISTS (SELECT 1 FROM gold.fct_process_executions f WHERE f.execution_id = s.raw_event_id)"""),
+    ("fct_process_executions: no process start is counted twice",
+     """SELECT count(*) FROM gold.fct_process_executions a
+        JOIN gold.fct_process_executions b
+          ON a.execution_id < b.execution_id AND a.host_id = b.host_id
+         AND a.process_id = b.process_id AND a.process_name = b.process_name
+         AND abs(extract(epoch FROM a.event_time - b.event_time)) < 10"""),
+    ("dim_users: logon_count agrees with fct_logons",
+     """SELECT count(*) FROM gold.dim_users u
+        WHERE u.logon_count <> (SELECT count(*) FROM gold.fct_logons f WHERE f.user_id = u.user_id)"""),
+    # ---------------------------------------------------------------- valid values / own rules
+    ("dim_hosts: first_seen is not after last_seen",
+     "SELECT count(*) FROM gold.dim_hosts WHERE first_seen > last_seen"),
+    ("dim_techniques: every technique has a name and a tactic",
+     "SELECT count(*) FROM gold.dim_techniques WHERE technique_name = technique_id OR primary_tactic IS NULL"),
+    ("dim_techniques: IDs look like ATT&CK technique IDs",
+     "SELECT count(*) FROM gold.dim_techniques WHERE technique_id !~ '^T[0-9]{4}$'"),
+    ("dim_users: one account per person across log sources (no DNS-style domains)",
+     "SELECT count(*) FROM gold.dim_users WHERE domain LIKE '%.%'"),
+    ("fct_logons: no logon timestamp is in the future",
+     "SELECT count(*) FROM gold.fct_logons WHERE event_time > now()"),
+]
+
+
+@pytest.fixture(scope="module")
+def gold_built(conn):
+    exists = conn.execute("SELECT to_regclass('gold.fct_process_executions') IS NOT NULL").fetchone()[0]
+    if not exists:
+        pytest.skip("Gold not built yet: run python -m pipeline.run_sql")
+    return conn
+
+
 @pytest.fixture(scope="module")
 def silver_built(conn):
     exists = conn.execute("SELECT to_regclass('silver.stg_events') IS NOT NULL").fetchone()[0]
@@ -80,4 +141,10 @@ def silver_built(conn):
 @pytest.mark.parametrize("sql", [c[1] for c in SILVER_CHECKS], ids=[c[0] for c in SILVER_CHECKS])
 def test_silver(silver_built, sql):
     bad = silver_built.execute(sql).fetchone()[0]
+    assert bad == 0, f"{bad} offending rows"
+
+
+@pytest.mark.parametrize("sql", [c[1] for c in GOLD_CHECKS], ids=[c[0] for c in GOLD_CHECKS])
+def test_gold(gold_built, sql):
+    bad = gold_built.execute(sql).fetchone()[0]
     assert bad == 0, f"{bad} offending rows"
