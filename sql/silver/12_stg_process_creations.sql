@@ -43,9 +43,9 @@ SELECT
     parent_process_path,
     lower(regexp_replace(parent_process_path, '^.*\\', ''))    AS parent_process_name,
     parent_command_line,
-    lower(nullif(user_domain, '-'))                            AS user_domain,
+    lower(split_part(nullif(user_domain, '-'), '.', 1))        AS user_domain,   -- NetBIOS form, as in stg_logons
     lower(nullif(user_name, '-'))                              AS user_name,
-    lower(coalesce(nullif(user_domain, '-') || '\', '') || nullif(user_name, '-')) AS user_key,
+    lower(coalesce(split_part(nullif(user_domain, '-'), '.', 1) || '\', '') || nullif(user_name, '-')) AS user_key,
     process_id,
     integrity_level
 FROM unified;

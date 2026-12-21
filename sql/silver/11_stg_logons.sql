@@ -11,9 +11,11 @@ SELECT
     e.event_id,
     (e.event_id = 4624)                                        AS is_success,
     lower(e.payload->>'TargetUserName')                        AS target_user,
-    lower(nullif(e.payload->>'TargetDomainName', '-'))         AS target_domain,
+    -- Logons record the DNS domain (THESHIRE.LOCAL); Sysmon and 4688 record the
+    -- NetBIOS name (THESHIRE). Keep the first label so both give one account.
+    lower(split_part(nullif(e.payload->>'TargetDomainName', '-'), '.', 1)) AS target_domain,
     -- domain\user key; machine accounts end in '$'
-    lower(coalesce(nullif(e.payload->>'TargetDomainName', '-') || '\', '')
+    lower(coalesce(split_part(nullif(e.payload->>'TargetDomainName', '-'), '.', 1) || '\', '')
           || (e.payload->>'TargetUserName'))                   AS user_key,
     (e.payload->>'TargetUserName') LIKE '%$'                   AS is_machine_account,
     (e.payload->>'LogonType')::integer                         AS logon_type,

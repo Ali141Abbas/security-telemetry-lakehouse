@@ -10,9 +10,10 @@ SELECT
     e.host,
     e.payload->>'Image'                                        AS process_path,
     lower(regexp_replace(e.payload->>'Image', '^.*\\', ''))    AS process_name,
-    lower(split_part(e.payload->>'User', '\', 1))              AS user_domain,
+    lower(split_part(split_part(e.payload->>'User', '\', 1), '.', 1)) AS user_domain,
     lower(split_part(e.payload->>'User', '\', 2))              AS user_name,
-    lower(e.payload->>'User')                                  AS user_key,
+    lower(split_part(split_part(e.payload->>'User', '\', 1), '.', 1)
+          || '\' || split_part(e.payload->>'User', '\', 2))  AS user_key,
     lower(e.payload->>'Protocol')                              AS protocol,
     (e.payload->>'Initiated')::boolean                         AS is_outbound,
     (e.payload->>'SourceIp')::inet                             AS source_ip,
