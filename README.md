@@ -83,7 +83,7 @@ a transformation has a bug. Design decisions and trade-offs are in
 Prerequisites: Python 3.11+, Docker (or any PostgreSQL 14+).
 
 ```bash
-git clone https://github.com/<you>/security-telemetry-lakehouse.git
+git clone https://github.com/Ali141Abbas/security-telemetry-lakehouse.git
 cd security-telemetry-lakehouse
 pip install -r requirements.txt
 cp .env.example .env                 # defaults match docker-compose.yml
