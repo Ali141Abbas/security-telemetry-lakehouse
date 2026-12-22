@@ -12,7 +12,7 @@ roles:        ## Create least-privilege roles (run once, as an admin user; see S
 	psql -v pipeline_user=lakehouse -v dashboard_password="$$DASHBOARD_PGPASSWORD" -f sql/admin/roles.sql
 
 audit:        ## Check dependencies for known vulnerabilities
-	pip-audit -r requirements.txt
+	pip-audit -r requirements.txt --strict --ignore-vuln GHSA-rr9w-vmjp-9cg9   # accepted risks: SECURITY.md
 
 download:     ## Fetch the OTRF datasets listed in config/datasets.yaml
 	python -m ingestion.download

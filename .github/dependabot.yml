@@ -6,7 +6,13 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:            # one weekly PR for all Python packages, not one each
+      python:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

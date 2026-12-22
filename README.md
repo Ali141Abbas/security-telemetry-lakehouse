@@ -11,7 +11,7 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![AWS RDS](https://img.shields.io/badge/AWS-RDS-FF9900?logo=amazonaws&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-FF4B4B?logo=streamlit&logoColor=white)
-![pytest](https://img.shields.io/badge/tests-110%20passing-0aac23?logo=pytest&logoColor=white)
+![pytest](https://img.shields.io/badge/tests-112%20passing-0aac23?logo=pytest&logoColor=white)
 ![MITRE ATT&CK](https://img.shields.io/badge/MITRE-ATT%26CK-c0392b)
 
 <img src="docs/images/soc-overview.png" alt="SOC overview: headline numbers and events over time" width="100%">
@@ -103,7 +103,7 @@ pip install -r requirements.txt
 cp .env.example .env                 # then set real passwords (see SECURITY.md)
 
 docker compose up -d                 # local PostgreSQL 16, bound to 127.0.0.1
-python -m pipeline.run_all           # download → bronze → silver → gold → 110 tests
+python -m pipeline.run_all           # download → bronze → silver → gold → 112 tests
 make roles                           # once: read-only dashboard role
 streamlit run dashboard/app.py       # http://localhost:8501
 ```
@@ -175,7 +175,7 @@ and clean-up: [docs/aws-rds.md](docs/aws-rds.md).
 | ATT&CK techniques caught by at least one rule | **6 / 6** |
 | Malformed lines rejected | **0** |
 | Re-load duplicates | **0** (verified by test) |
-| Tests passing (loader, runners, 51 data-quality, detection rules, dashboard, security) | **110** |
+| Tests passing (loader, runners, 51 data-quality, detection rules, dashboard, security) | **112** |
 
 ## Data model
 

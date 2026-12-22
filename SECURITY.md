@@ -57,6 +57,15 @@ Step-by-step: [docs/aws-rds.md](docs/aws-rds.md).
 - `LAKEHOUSE_STRICT_TESTS=1` turns every skipped test into a failure, so a broken database can't pass as green.
 - `pip-audit --strict` runs on every push and every Monday, so newly published vulnerabilities show up even when the code hasn't changed.
 
+## Accepted dependency risks
+
+`pip-audit` fails the build on any known vulnerability, except the ones listed
+here. Each has a reason and is reviewed when a fix ships or by the date shown.
+
+| Advisory | Package | Why it's accepted | Review by |
+|---|---|---|---|
+| [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) (CVE-2026-137940) | Pillow 13.0.0, pulled in by Streamlit | Crash in `ImageMath` when evaluating a crafted TIFF. The project never imports Pillow, opens images or accepts uploads, so the vulnerable code can't be reached. No fixed release exists yet. | When Pillow publishes a fix, or 2027-01-31 |
+
 ## Sharing the dashboard
 
 The dashboard listens on `127.0.0.1` and has no login of its own. To share it, put

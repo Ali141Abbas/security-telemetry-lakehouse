@@ -142,3 +142,24 @@ def test_dashboard_role_has_a_statement_timeout(conn):
         pytest.skip("dashboard role not set up")
     with dash:
         assert dash.execute("SHOW statement_timeout").fetchone()[0] not in ("0", "")
+
+
+# ------------------------------------------------------------------ CI and supply chain
+def test_ci_actions_are_pinned_and_token_is_read_only():
+    import re
+    ci = (ROOT / ".github/workflows/ci.yml").read_text()
+    assert yaml.safe_load(ci)["permissions"] == {"contents": "read"}
+    for ref in re.findall(r"uses:\s*(\S+)", ci):
+        assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", ref), f"not pinned to a commit SHA: {ref}"
+    for job in yaml.safe_load(ci)["jobs"].values():
+        for step in job["steps"]:
+            if step.get("uses", "").startswith("actions/checkout@"):
+                assert step["with"]["persist-credentials"] is False
+
+
+def test_every_ignored_vulnerability_is_documented():
+    import re
+    ignored = set(re.findall(r"--ignore-vuln ((?:GHSA|CVE|PYSEC)-[\w-]+)", (ROOT / ".github/workflows/ci.yml").read_text()))
+    security_md = (ROOT / "SECURITY.md").read_text()
+    for vuln in ignored:
+        assert vuln in security_md, f"{vuln} is ignored in CI but not explained in SECURITY.md"
