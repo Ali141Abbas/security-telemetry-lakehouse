@@ -363,7 +363,7 @@ Ordered by what each adds:
 
 ## License
 
-Designed and built by [Ali141Abbas](https://github.com/Ali141Abbas).
-Code and documentation © 2026 Ali141Abbas, released under the [MIT License](LICENSE):
+Designed and built by [Ali Abbas](https://github.com/Ali141Abbas).
+Code and documentation © 2026 Ali Abbas, released under the [MIT License](LICENSE):
 reuse is welcome, as long as the copyright notice stays with it.
 The OTRF datasets and MITRE ATT&CK® names belong to their owners and are not covered (see [NOTICE](NOTICE)).
