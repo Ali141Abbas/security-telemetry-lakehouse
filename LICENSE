@@ -19,12 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
--------------------------------------------------------------------------------
-Third-party data
-
-This license covers the code and documentation in this repository. It does not
-cover the attack telemetry that ingestion/download.py fetches from
-OTRF Security-Datasets (https://github.com/OTRF/Security-Datasets), which is
-Copyright (c) 2021 Open Threat Research Forge under its own MIT License, or
-MITRE ATT&CK® names, which are trademarks of The MITRE Corporation.
