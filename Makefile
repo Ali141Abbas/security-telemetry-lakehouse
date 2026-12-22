@@ -1,12 +1,18 @@
 # Shortcuts for the common workflow. Each target is a single plain command,
 # so everything also works without make (see README).
-.PHONY: install db download bronze build test dashboard all
+.PHONY: install db roles download bronze build test audit dashboard all
 
 install:      ## Install Python dependencies
 	pip install -r requirements.txt
 
 db:           ## Start the local PostgreSQL container
 	docker compose up -d --wait
+
+roles:        ## Create least-privilege roles (run once, as an admin user; see SECURITY.md)
+	psql -v pipeline_user=lakehouse -v dashboard_password="$$DASHBOARD_PGPASSWORD" -f sql/admin/roles.sql
+
+audit:        ## Check dependencies for known vulnerabilities
+	pip-audit -r requirements.txt
 
 download:     ## Fetch the OTRF datasets listed in config/datasets.yaml
 	python -m ingestion.download
