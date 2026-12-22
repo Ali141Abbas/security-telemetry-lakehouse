@@ -11,8 +11,8 @@ that pass, and small commits.
 | 3 | **Gold dimensions and facts** | `dim_hosts`, `dim_users`, `dim_techniques`, `fct_logons`, `fct_process_executions`; unique-key and relationship checks | ✅ Done |
 | 4 | **Detection marts** | `mart_failed_logon_bursts` (window functions), `mart_suspicious_commands`, `mart_technique_summary`; 25+ checks passing | ✅ Done |
 | 5 | **SOC dashboard** | Five views from the brief reading only gold, one global host and technique filter | ✅ Done |
-| 6 | **One command, CI and AWS** | `run_all.py`, GitHub Actions against a throwaway Postgres, Amazon RDS free-tier guide | ⏳ Next |
-| 7 | **Showcase** | Final screenshots, real numbers, resume bullet, interview prep, write-up | ○ |
+| 6 | **One command, CI and AWS** | `run_all.py`, GitHub Actions against a throwaway Postgres, Amazon RDS free-tier guide | ✅ Done |
+| 7 | **Showcase** | Final screenshots, real numbers, resume bullet, interview prep, write-up | ⏳ Next |
 
 ## Phase 1 checklist
 
@@ -88,3 +88,12 @@ that pass, and small commits.
 - [x] Dashboard tests: SOC queries touch only `gold.*`, never format values into SQL, filters narrow every view, search treats `%` and `_` literally and survives an injection payload, both pages render
 
 **Done when:** a stranger can answer "which hosts and users were targeted, with which techniques, and when?" from one page. ✅ 107 tests passing.
+
+## Phase 6 checklist
+
+- [x] `python -m pipeline.run_all`: download → bronze → silver and gold → tests in one command, stops at the first failure, prints a summary (`--from`, `--skip-tests`)
+- [x] GitHub Actions CI on every push and weekly: throwaway PostgreSQL 16, non-superuser pipeline role, least-privilege roles applied, strict mode (a skipped test fails the build), `pip-audit --strict`
+- [x] CI hardening: read-only token, actions pinned to commit SHAs, no persisted credentials, per-run masked passwords, Dependabot for pip and actions
+- [x] [Amazon RDS guide](aws-rds.md): free-plan instance, your-IP-only security group, `verify-full` TLS, encryption at rest, least-privilege roles, budget alert and clean-up
+
+**Done when:** a fresh clone rebuilds and tests itself with one command, and CI proves it on every push. ✅

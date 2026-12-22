@@ -41,8 +41,21 @@ psql -v pipeline_user=lakehouse -v dashboard_password="$DASHBOARD_PGPASSWORD" -f
 - Leave "publicly accessible" off unless you need it from your laptop, and turn it off afterwards.
 - `PGSSLMODE=verify-full` and `PGSSLROOTCERT` pointing at the
   [AWS RDS CA bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html).
-- Set `rds.force_ssl = 1` in the parameter group so the server refuses plaintext too.
+- `rds.force_ssl = 1` is the default on RDS for PostgreSQL 15+, so the server refuses plaintext too.
 - Encryption at rest on, automated backups on, zero-spend budget alert on.
+
+Step-by-step: [docs/aws-rds.md](docs/aws-rds.md).
+
+## Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) rebuilds everything on every push.
+
+- The workflow token is read-only (`permissions: contents: read`), and checkout doesn't leave it in `.git/config`.
+- Every third-party action is pinned to a full commit SHA, so a moved tag can't change what runs. Dependabot proposes updates weekly.
+- PostgreSQL is a disposable service container. The pipeline and dashboard passwords are random per run and masked in logs.
+- The pipeline runs as a non-superuser that owns only its database, like on RDS, and `sql/admin/roles.sql` is applied before the tests.
+- `LAKEHOUSE_STRICT_TESTS=1` turns every skipped test into a failure, so a broken database can't pass as green.
+- `pip-audit --strict` runs on every push and every Monday, so newly published vulnerabilities show up even when the code hasn't changed.
 
 ## Sharing the dashboard
 

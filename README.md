@@ -6,11 +6,12 @@
 
 *Which hosts and users were targeted, what techniques were used, and when?*
 
+[![CI](https://github.com/Ali141Abbas/security-telemetry-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/Ali141Abbas/security-telemetry-lakehouse/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![AWS RDS](https://img.shields.io/badge/AWS-RDS-FF9900?logo=amazonaws&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-FF4B4B?logo=streamlit&logoColor=white)
-![pytest](https://img.shields.io/badge/tests-107%20passing-0aac23?logo=pytest&logoColor=white)
+![pytest](https://img.shields.io/badge/tests-110%20passing-0aac23?logo=pytest&logoColor=white)
 ![MITRE ATT&CK](https://img.shields.io/badge/MITRE-ATT%26CK-c0392b)
 
 <img src="docs/images/soc-overview.png" alt="SOC overview: headline numbers and events over time" width="100%">
@@ -102,15 +103,35 @@ pip install -r requirements.txt
 cp .env.example .env                 # then set real passwords (see SECURITY.md)
 
 docker compose up -d                 # local PostgreSQL 16, bound to 127.0.0.1
+python -m pipeline.run_all           # download → bronze → silver → gold → 110 tests
 make roles                           # once: read-only dashboard role
-python -m ingestion.download         # ~4 MB of zipped logs from OTRF
-python -m ingestion.load_bronze      # 51,320 events into bronze in ~4 s
-python -m pipeline.run_sql           # build silver and gold from SQL files (~1.3 s)
-python -m pytest -v                  # 107 tests
 streamlit run dashboard/app.py       # http://localhost:8501
 ```
 
-Or with `make`: `make db all dashboard`.
+One command rebuilds everything in about 15 seconds and stops at the first failing step:
+
+```text
+━━ Summary ━━
+  ✓ Download and verify datasets                    0.0s
+  ✓ Load bronze                                     5.4s
+  ✓ Build silver and gold                           1.6s
+  ✓ Data-quality, detection and security tests      6.9s
+  bronze.raw_events                      51,320 rows
+  silver.stg_events                      51,320 rows
+  gold.fct_logons                           103 rows
+  gold.fct_process_executions                77 rows
+  gold.mart_failed_logon_bursts               1 rows
+  gold.mart_suspicious_commands              12 rows
+
+Lakehouse rebuilt in 13.9s
+```
+
+Each step also runs on its own (`python -m ingestion.download`, `python -m ingestion.load_bronze`,
+`python -m pipeline.run_sql`, `python -m pytest`), and `--from build` reuses bronze.
+With `make`: `make db all dashboard`.
+
+**CI.** Every push runs the same pipeline in GitHub Actions against a throwaway PostgreSQL 16, as a
+non-superuser like on RDS, with skipped tests counted as failures, plus `pip-audit`. See [SECURITY.md](SECURITY.md#continuous-integration).
 
 `run_sql.py` runs every numbered file under `sql/` in order (`00` setup, `1x` silver, `2x`–`3x` gold), each in its own transaction:
 
@@ -134,8 +155,9 @@ Running 15 SQL files
 Done in 1.5s
 ```
 
-To use **Amazon RDS** instead, point `PGHOST` at your instance endpoint and set
-`PGSSLMODE=require` in `.env`. Nothing else changes.
+**Amazon RDS.** The same code runs on RDS; only `.env` changes. The step-by-step guide covers a
+free-plan instance reachable only from your IP, verified TLS, encryption at rest, least-privilege roles
+and clean-up: [docs/aws-rds.md](docs/aws-rds.md).
 
 ## Results so far
 
@@ -153,7 +175,7 @@ To use **Amazon RDS** instead, point `PGHOST` at your instance endpoint and set
 | ATT&CK techniques caught by at least one rule | **6 / 6** |
 | Malformed lines rejected | **0** |
 | Re-load duplicates | **0** (verified by test) |
-| Tests passing (loader, runner, 51 data-quality, detection rules, dashboard, security) | **107** |
+| Tests passing (loader, runners, 51 data-quality, detection rules, dashboard, security) | **110** |
 
 ## Data model
 
@@ -252,7 +274,10 @@ security-telemetry-lakehouse/
 │   ├── silver/10_…13_*.sql   # one CREATE TABLE AS per staging model
 │   ├── gold/20_…33_*.sql     # dimensions, facts and marts
 │   └── admin/roles.sql       # least-privilege roles (run once by an admin)
-├── pipeline/run_sql.py       # runs every numbered .sql file in order
+├── pipeline/
+│   ├── run_sql.py            # runs every numbered .sql file in order
+│   └── run_all.py            # one command: download → bronze → build → tests
+├── .github/                  # CI workflow (pinned actions, read-only token) + Dependabot
 ├── tests/
 │   ├── test_load_bronze.py   # parsing, idempotency, row counts, audit
 │   ├── test_run_sql.py       # file discovery and ordering
@@ -280,8 +305,8 @@ security-telemetry-lakehouse/
 | 3 | Gold dimensions and facts | ✅ |
 | 4 | Detection marts (window functions, suspicious commands) | ✅ |
 | 5 | Five-view SOC dashboard on gold, plus security hardening | ✅ |
-| 6 | One-command runs, GitHub Actions CI, Amazon RDS | ⏳ |
-| 7 | Final polish and write-up | ○ |
+| 6 | One-command runs, GitHub Actions CI, Amazon RDS guide | ✅ |
+| 7 | Final polish and write-up | ⏳ |
 
 Details: [docs/roadmap.md](docs/roadmap.md).
 
