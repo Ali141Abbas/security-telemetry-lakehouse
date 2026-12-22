@@ -1,0 +1,12 @@
+# Weekly pull requests for outdated Python packages and GitHub Actions.
+# Actions stay pinned to SHAs; Dependabot bumps the SHA and its comment.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

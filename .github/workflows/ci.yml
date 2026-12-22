@@ -1,0 +1,124 @@
+# CI: rebuild the whole lakehouse in a throwaway PostgreSQL and run every test.
+#
+# Security choices (see SECURITY.md):
+# - The token can only read the repo (permissions: contents: read).
+# - Third-party actions are pinned to full commit SHAs, not movable tags.
+# - checkout does not leave the token in .git/config (persist-credentials: false).
+# - The database is a disposable service container that exists only for this
+#   job; its passwords are random per run and masked in logs.
+# - The pipeline runs as a non-superuser that owns only its database, like on
+#   Amazon RDS, and the dashboard tests use the read-only role.
+# - Strict mode turns every skipped test into a failure, so a broken database
+#   can't hide behind a green tick.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"   # Mondays: catch newly published vulnerabilities
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pipeline:
+    name: Build lakehouse and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci_admin
+          POSTGRES_PASSWORD: ci-admin-throwaway   # container is discarded after the job
+          POSTGRES_DB: lakehouse
+          POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci_admin -d lakehouse"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGDATABASE: lakehouse
+      PGUSER: lakehouse
+      PGSSLMODE: prefer
+      DASHBOARD_PGUSER: lakehouse_dashboard
+      LAKEHOUSE_STRICT_TESTS: "1"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Generate per-run passwords
+        run: |
+          for var in PGPASSWORD DASHBOARD_PGPASSWORD; do
+            value=$(python -c "import secrets; print(secrets.token_urlsafe(24))")
+            echo "::add-mask::$value"
+            echo "$var=$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Create the pipeline role (non-superuser, like on RDS)
+        env:
+          ADMIN_PASSWORD: ci-admin-throwaway
+        run: |
+          PGPASSWORD="$ADMIN_PASSWORD" psql -U ci_admin -v ON_ERROR_STOP=1 \
+            -v pw="$PGPASSWORD" <<'SQL'
+          CREATE ROLE lakehouse LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'pw';
+          ALTER DATABASE lakehouse OWNER TO lakehouse;
+          SQL
+
+      - name: Cache verified datasets
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: data/raw
+          key: otrf-${{ hashFiles('config/datasets.yaml') }}
+
+      - name: Download, load bronze, build silver and gold
+        run: python -m pipeline.run_all --skip-tests
+
+      - name: Create least-privilege roles
+        env:
+          ADMIN_PASSWORD: ci-admin-throwaway
+        run: |
+          PGPASSWORD="$ADMIN_PASSWORD" psql -U ci_admin -v ON_ERROR_STOP=1 \
+            -v pipeline_user=lakehouse -v dashboard_password="$DASHBOARD_PGPASSWORD" \
+            -f sql/admin/roles.sql
+
+      - name: Tests (strict, no skips allowed)
+        run: python -m pytest -v -p no:cacheprovider
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: pip-audit
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt --strict
