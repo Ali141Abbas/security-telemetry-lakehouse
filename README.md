@@ -13,6 +13,7 @@
 ![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-FF4B4B?logo=streamlit&logoColor=white)
 ![pytest](https://img.shields.io/badge/tests-112%20passing-0aac23?logo=pytest&logoColor=white)
 ![MITRE ATT&CK](https://img.shields.io/badge/MITRE-ATT%26CK-c0392b)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 <img src="docs/images/soc-overview.png" alt="SOC overview: headline numbers and events over time" width="100%">
 
@@ -359,3 +360,10 @@ Ordered by what each adds:
 
 - Attack telemetry from [OTRF Security-Datasets](https://github.com/OTRF/Security-Datasets) by Roberto Rodriguez and contributors.
 - Technique and tactic names from [MITRE ATT&CK®](https://attack.mitre.org).
+
+## License
+
+Designed and built by [Ali141Abbas](https://github.com/Ali141Abbas).
+Code and documentation © 2026 Ali141Abbas, released under the [MIT License](LICENSE):
+reuse is welcome, as long as the copyright notice stays with it.
+The OTRF datasets and MITRE ATT&CK® names belong to their owners and are not covered (see [LICENSE](LICENSE)).

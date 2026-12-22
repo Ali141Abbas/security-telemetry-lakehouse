@@ -45,6 +45,7 @@ with st.sidebar:
         st.cache_data.clear()
         st.rerun()
 
-html("""<div class="footer">Built with Python, PostgreSQL and Streamlit ·
+html("""<div class="footer">© 2026 <a href="https://github.com/Ali141Abbas">Ali141Abbas</a> · MIT License ·
+Built with Python, PostgreSQL and Streamlit ·
 Data: <a href="https://github.com/OTRF/Security-Datasets">OTRF Security-Datasets</a> ·
 Techniques: <a href="https://attack.mitre.org">MITRE ATT&amp;CK®</a></div>""")
