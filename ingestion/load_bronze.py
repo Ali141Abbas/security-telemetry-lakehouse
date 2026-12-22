@@ -29,6 +29,7 @@ import yaml
 from psycopg.types.json import Jsonb
 
 from ingestion.db import REPO_ROOT, connect, run_sql_file
+from ingestion.download import load_config, verify
 
 DATA_DIR = REPO_ROOT / "data"
 METADATA_DIR = DATA_DIR / "metadata"
@@ -76,13 +77,34 @@ def parse_lines(lines: Iterable[str]) -> ParseResult:
     return result
 
 
-def iter_archive(zip_path: Path) -> Iterator[tuple[str, Iterator[str]]]:
-    """Yield (member_name, line iterator) for every .json file in a zip archive."""
+MAX_MEMBER_BYTES = 1024 * 1024 * 1024   # 1 GiB uncompressed per file
+MAX_COMPRESSION_RATIO = 200             # JSON logs compress ~10-60x; bombs go far higher
+
+
+class UnsafeArchiveError(RuntimeError):
+    """Raised for zip members that look like a decompression bomb."""
+
+
+def iter_archive(zip_path: Path, max_bytes: int = MAX_MEMBER_BYTES,
+                 max_ratio: int = MAX_COMPRESSION_RATIO) -> Iterator[tuple[str, Iterator[str]]]:
+    """Yield (member_name, line iterator) for every .json file in a zip archive.
+
+    Members are streamed from memory, never extracted to disk, so paths inside the
+    archive (e.g. ../../etc) cannot write anywhere. Oversized or suspiciously
+    compressed members are refused before any byte is decompressed.
+    """
     with zipfile.ZipFile(zip_path) as zf:
-        for member in zf.namelist():
-            if member.endswith(".json") and not member.startswith("__MACOSX"):
-                with zf.open(member) as fh:
-                    yield Path(member).name, (b.decode("utf-8", errors="replace") for b in fh)
+        for info in zf.infolist():
+            member = info.filename
+            if not member.endswith(".json") or member.startswith("__MACOSX"):
+                continue
+            ratio = info.file_size / max(info.compress_size, 1)
+            if info.file_size > max_bytes or ratio > max_ratio:
+                raise UnsafeArchiveError(
+                    f"{zip_path.name}:{member} is {info.file_size} bytes at {ratio:.0f}x compression; refusing"
+                )
+            with zf.open(info) as fh:
+                yield Path(member).name, (b.decode("utf-8", errors="replace") for b in fh)
 
 
 # --------------------------------------------------------------------------- metadata
@@ -164,6 +186,7 @@ def bootstrap(conn: psycopg.Connection) -> None:
 
 def load_all(conn: psycopg.Connection, metadata_dir: Path = METADATA_DIR, raw_dir: Path = RAW_DIR) -> list[dict]:
     bootstrap(conn)
+    pins = {d["id"]: d.get("sha256") for d in load_config()["datasets"]}
     results = []
     meta_files = sorted(metadata_dir.glob("*.yaml"))
     if not meta_files:
@@ -174,6 +197,7 @@ def load_all(conn: psycopg.Connection, metadata_dir: Path = METADATA_DIR, raw_di
         with conn.transaction():
             upsert_metadata(conn, metadata_row(ds_id, meta))
         for zip_path in sorted((raw_dir / ds_id).glob("*.zip")):
+            verify(zip_path, pins.get(ds_id))  # re-check the pin right before loading
             for source_file, lines in iter_archive(zip_path):
                 stats = load_file(conn, ds_id, source_file, lines)
                 results.append(stats)

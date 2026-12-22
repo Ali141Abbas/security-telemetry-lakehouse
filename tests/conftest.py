@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import psycopg
 import pytest
 
@@ -13,6 +15,10 @@ TEST_DATASET = "TEST-PYTEST-0001"
 
 @pytest.fixture(scope="session")
 def conn():
+    # DB tests insert and delete fixture rows. Never let them touch a remote
+    # (e.g. production RDS) database by accident.
+    if not db.is_local() and os.getenv("LAKEHOUSE_ALLOW_REMOTE_TESTS") != "1":
+        pytest.skip("PGHOST is remote; set LAKEHOUSE_ALLOW_REMOTE_TESTS=1 to run DB tests against it")
     try:
         connection = db.connect(autocommit=True)  # each test step commits; teardown really deletes
     except psycopg.OperationalError as exc:
