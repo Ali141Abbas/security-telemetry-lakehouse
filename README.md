@@ -10,10 +10,10 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![AWS RDS](https://img.shields.io/badge/AWS-RDS-FF9900?logo=amazonaws&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-FF4B4B?logo=streamlit&logoColor=white)
-![pytest](https://img.shields.io/badge/tests-75%20passing-0aac23?logo=pytest&logoColor=white)
+![pytest](https://img.shields.io/badge/tests-107%20passing-0aac23?logo=pytest&logoColor=white)
 ![MITRE ATT&CK](https://img.shields.io/badge/MITRE-ATT%26CK-c0392b)
 
-<img src="docs/images/dashboard-detections.png" alt="Detections: password spray alert, technique coverage and suspicious commands" width="100%">
+<img src="docs/images/soc-overview.png" alt="SOC overview: headline numbers and events over time" width="100%">
 
 </div>
 
@@ -35,9 +35,10 @@ with SQL, test it, and present it.
 | **Data** | [OTRF Security-Datasets](https://github.com/OTRF/Security-Datasets): 7 attack recordings, each labelled with its MITRE ATT&CK technique |
 | **Warehouse** | PostgreSQL 16 (local Docker or Amazon RDS free tier) with `bronze`, `silver` and `gold` schemas |
 | **Pipeline** | Plain Python and SQL files. No heavy frameworks, so every line is explainable |
-| **Quality** | **49 SQL data-quality checks** on silver and gold, plus unit tests for the loader and every detection rule |
+| **Quality** | **51 SQL data-quality checks**, plus unit tests for the loader, every detection rule, the dashboard and the security controls |
+| **Security** | Least-privilege read-only dashboard role, TLS-only remote connections, pinned dataset checksums. See [SECURITY.md](SECURITY.md) |
 | **Detection** | Window-function burst detection and 9 command-line rules, mapped to MITRE ATT&CK |
-| **Dashboard** | Streamlit + Plotly, dark SOC theme with a colorblind-safe palette |
+| **Dashboard** | Streamlit + Plotly: a five-view SOC page on gold and a data-pipeline page, dark theme, colorblind-safe palette |
 
 ## Architecture
 
@@ -67,21 +68,26 @@ Bronze keeps every event untouched, so silver and gold can always be rebuilt if
 a transformation has a bug. Design decisions and trade-offs are in
 [docs/architecture.md](docs/architecture.md).
 
-## Screenshots
+## Dashboard
+
+Two pages. **SOC overview** answers the project's question with the five views
+from the brief, reading only gold. **Data pipeline** shows how raw logs became
+those tables. A technique and host filter above the SOC views updates all of them.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/dashboard-activity.png" alt="Events per technique and attack activity heatmap"><br><sub><b>Attack activity.</b> Events per ATT&CK-labelled dataset, log channel mix, and a heatmap showing when each attack burst happened.</sub></td>
-<td width="50%"><img src="docs/images/dashboard-quality.png" alt="Data-quality findings and silver preview"><br><sub><b>Bronze → silver, measured live.</b> Each raw-data issue and its state after the silver models, plus first answers from silver.</sub></td>
+<td colspan="2"><img src="docs/images/soc-overview.png" alt="SOC overview: filters, headline numbers and events over time"><br><sub><b>1–2. Headline numbers and events over time.</b> Each recording is aligned to its own start so attack bursts line up; ◆ marks the moment a suspicious command ran.</sub></td>
 </tr>
 <tr>
-<td colspan="2"><img src="docs/images/dashboard-overview.png" alt="Pipeline status and headline numbers"><br><sub><b>Overview.</b> Medallion pipeline status, headline numbers and the SOC event IDs the warehouse models.</sub></td>
+<td colspan="2"><img src="docs/images/soc-techniques.png" alt="Techniques observed and technique by host matrix"><br><sub><b>3. Techniques observed.</b> Events per ATT&CK technique with its detections, plus which hosts each technique touched.</sub></td>
 </tr>
 <tr>
-<td colspan="2"><img src="docs/images/dashboard-gold.png" alt="Gold star schema: technique by host and targeted accounts"><br><sub><b>Gold: who was targeted, and how.</b> The star schema answers the core question: which techniques hit which hosts, and which accounts were targeted (the password spray stands out).</sub></td>
+<td width="50%"><img src="docs/images/soc-bursts.png" alt="Failed-logon burst alert and targeted accounts"><br><sub><b>4. Failed-logon bursts.</b> The password spray: 7 accounts in 12 ms, with the accounts it targeted.</sub></td>
+<td width="50%"><img src="docs/images/soc-commands.png" alt="Searchable suspicious commands table"><br><sub><b>5. Suspicious commands.</b> Searchable, filterable by severity, with the rules each one matched.</sub></td>
 </tr>
 <tr>
-<td colspan="2"><img src="docs/images/dashboard-catalog.png" alt="Dataset catalog"><br><sub><b>Dataset catalog.</b> Each recording, its technique, tactics and event count.</sub></td>
+<td width="50%"><img src="docs/images/pipeline-overview.png" alt="Data pipeline page: medallion status and bronze numbers"><br><sub><b>Data pipeline.</b> Medallion status, bronze numbers and the SOC event IDs found in the raw logs.</sub></td>
+<td width="50%"><img src="docs/images/pipeline-quality.png" alt="Data quality bronze to silver"><br><sub><b>Bronze → silver.</b> Every raw-data issue and its state after the silver models.</sub></td>
 </tr>
 </table>
 
@@ -93,13 +99,14 @@ Prerequisites: Python 3.11+, Docker (or any PostgreSQL 14+).
 git clone https://github.com/Ali141Abbas/security-telemetry-lakehouse.git
 cd security-telemetry-lakehouse
 pip install -r requirements.txt
-cp .env.example .env                 # defaults match docker-compose.yml
+cp .env.example .env                 # then set real passwords (see SECURITY.md)
 
-docker compose up -d                 # local PostgreSQL 16
+docker compose up -d                 # local PostgreSQL 16, bound to 127.0.0.1
+make roles                           # once: read-only dashboard role
 python -m ingestion.download         # ~4 MB of zipped logs from OTRF
 python -m ingestion.load_bronze      # 51,320 events into bronze in ~4 s
 python -m pipeline.run_sql           # build silver and gold from SQL files (~1.3 s)
-python -m pytest -v                  # 75 tests
+python -m pytest -v                  # 107 tests
 streamlit run dashboard/app.py       # http://localhost:8501
 ```
 
@@ -108,7 +115,7 @@ Or with `make`: `make db all dashboard`.
 `run_sql.py` runs every numbered file under `sql/` in order (`00` setup, `1x` silver, `2x`–`3x` gold), each in its own transaction:
 
 ```text
-Running 14 SQL files
+Running 15 SQL files
   ✓ 00_schemas.sql                                    - rows       1 ms
   ✓ bronze/01_raw_tables.sql                          - rows       0 ms
   ✓ silver/10_stg_events.sql                     51,320 rows    1275 ms
@@ -122,8 +129,9 @@ Running 14 SQL files
   ✓ gold/26_fct_process_executions.sql               77 rows       4 ms
   ✓ gold/30_mart_failed_logon_bursts.sql              1 rows       2 ms
   ✓ gold/31_mart_suspicious_commands.sql             12 rows       5 ms
-  ✓ gold/32_mart_technique_summary.sql                6 rows      28 ms
-Done in 1.4s
+  ✓ gold/32_mart_technique_summary.sql                6 rows      26 ms
+  ✓ gold/33_mart_event_volume.sql                   571 rows     120 ms
+Done in 1.5s
 ```
 
 To use **Amazon RDS** instead, point `PGHOST` at your instance endpoint and set
@@ -145,11 +153,11 @@ To use **Amazon RDS** instead, point `PGHOST` at your instance endpoint and set
 | ATT&CK techniques caught by at least one rule | **6 / 6** |
 | Malformed lines rejected | **0** |
 | Re-load duplicates | **0** (verified by test) |
-| Tests passing (13 loader, 3 runner, 49 data-quality, 10 detection-rule) | **75** |
+| Tests passing (loader, runner, 51 data-quality, detection rules, dashboard, security) | **107** |
 
 ## Data model
 
-The warehouse has 14 tables across three layers. Grain (what one row
+The warehouse has 15 tables across three layers (the brief's 14, plus an event-volume mart so the dashboard never reads below gold). Grain (what one row
 represents) is decided first.
 
 | Layer | Table | Grain: one row per… | Phase |
@@ -165,6 +173,7 @@ represents) is decided first.
 | Gold | `mart_failed_logon_bursts` | source (IP, or host for local logons) and burst window with 5+ failures in 10 minutes | ✅ 4 |
 | Gold | `mart_suspicious_commands` | process start matching a known-bad pattern | ✅ 4 |
 | Gold | `mart_technique_summary` | technique, with event, host and user counts | ✅ 4 |
+| Gold | `mart_event_volume` | technique, host, log source and 5-second bucket of a recording | ✅ 5 |
 
 Field-level details, profiled from the real data: [docs/data-dictionary.md](docs/data-dictionary.md).
 
@@ -235,20 +244,28 @@ security-telemetry-lakehouse/
 ├── config/datasets.yaml      # which OTRF datasets to ingest
 ├── ingestion/
 │   ├── db.py                 # connection from PG* env vars (local or RDS)
-│   ├── download.py           # fetch metadata + zipped logs, skip cached
+│   ├── download.py           # fetch + verify (HTTPS allowlist, SHA-256 pins)
 │   └── load_bronze.py        # COPY into bronze, idempotent, audited
 ├── sql/
 │   ├── 00_schemas.sql        # bronze, silver, gold
 │   ├── bronze/01_raw_tables.sql
 │   ├── silver/10_…13_*.sql   # one CREATE TABLE AS per staging model
-│   └── gold/20_…32_*.sql     # dimensions, facts and detection marts
+│   ├── gold/20_…33_*.sql     # dimensions, facts and marts
+│   └── admin/roles.sql       # least-privilege roles (run once by an admin)
 ├── pipeline/run_sql.py       # runs every numbered .sql file in order
 ├── tests/
 │   ├── test_load_bronze.py   # parsing, idempotency, row counts, audit
 │   ├── test_run_sql.py       # file discovery and ordering
-│   ├── test_data_quality.py  # 49 SQL checks: nulls, keys, relationships, completeness
-│   └── test_detection_rules.py # must-match / must-not-match cases per rule
-├── dashboard/                # Streamlit app, theme, queries
+│   ├── test_data_quality.py  # 51 SQL checks: nulls, keys, relationships, completeness
+│   ├── test_detection_rules.py # must-match / must-not-match cases per rule
+│   ├── test_dashboard.py     # gold-only queries, filters, injection-safe search, pages render
+│   └── test_security.py      # TLS, checksums, zip bombs, exposure, read-only role
+├── dashboard/
+│   ├── app.py                # navigation between the two pages
+│   ├── views/soc.py          # SOC overview: five views on gold
+│   ├── views/pipeline.py     # bronze, silver and data quality
+│   └── soc_queries.py        # gold-only, parameterised SQL
+├── SECURITY.md               # threat model and controls
 ├── docs/                     # architecture, roadmap, data dictionary, screenshots
 ├── docker-compose.yml        # local PostgreSQL 16
 └── Makefile                  # shortcuts
@@ -262,8 +279,8 @@ security-telemetry-lakehouse/
 | 2 | Silver layer and `run_sql.py` | ✅ |
 | 3 | Gold dimensions and facts | ✅ |
 | 4 | Detection marts (window functions, suspicious commands) | ✅ |
-| 5 | Five-view SOC dashboard on gold | ⏳ |
-| 6 | One-command runs, GitHub Actions CI, Amazon RDS | ○ |
+| 5 | Five-view SOC dashboard on gold, plus security hardening | ✅ |
+| 6 | One-command runs, GitHub Actions CI, Amazon RDS | ⏳ |
 | 7 | Final polish and write-up | ○ |
 
 Details: [docs/roadmap.md](docs/roadmap.md).

@@ -10,8 +10,8 @@ that pass, and small commits.
 | 2 | **Silver layer** | `run_sql.py` runner; `stg_events`, `stg_logons`, `stg_process_creations`, `stg_network_connections`; null and valid-value checks | ✅ Done |
 | 3 | **Gold dimensions and facts** | `dim_hosts`, `dim_users`, `dim_techniques`, `fct_logons`, `fct_process_executions`; unique-key and relationship checks | ✅ Done |
 | 4 | **Detection marts** | `mart_failed_logon_bursts` (window functions), `mart_suspicious_commands`, `mart_technique_summary`; 25+ checks passing | ✅ Done |
-| 5 | **SOC dashboard** | Five views from the brief reading only gold, one global host and technique filter | ⏳ Next |
-| 6 | **One command, CI and AWS** | `run_all.py`, GitHub Actions against a throwaway Postgres, Amazon RDS free-tier guide | ○ |
+| 5 | **SOC dashboard** | Five views from the brief reading only gold, one global host and technique filter | ✅ Done |
+| 6 | **One command, CI and AWS** | `run_all.py`, GitHub Actions against a throwaway Postgres, Amazon RDS free-tier guide | ⏳ Next |
 | 7 | **Showcase** | Final screenshots, real numbers, resume bullet, interview prep, write-up | ○ |
 
 ## Phase 1 checklist
@@ -77,3 +77,14 @@ that pass, and small commits.
 
 - The dashboard has grown section by section. Phase 5 reorganises it around the brief's five views, reading only gold, with host and technique filters next to the dataset filter.
 - The bronze and silver views move to a separate "Pipeline" page so the SOC page stays focused.
+
+## Phase 5 checklist
+
+- [x] Security first: dataset SHA-256 pins, HTTPS host allowlist, download and zip-bomb caps, read-only dashboard role, TLS-only remote connections, localhost-only services, [SECURITY.md](../SECURITY.md) with 21 security tests
+- [x] Two-page dashboard: **SOC overview** (gold only) and **Data pipeline** (bronze and silver)
+- [x] The brief's five views: headline numbers, events over time, techniques observed, failed-logon bursts, searchable suspicious commands
+- [x] Technique and host filters above the views, updating all of them; colours follow the technique, never its rank
+- [x] `gold.mart_event_volume` so the timeline reads gold, not silver
+- [x] Dashboard tests: SOC queries touch only `gold.*`, never format values into SQL, filters narrow every view, search treats `%` and `_` literally and survives an injection payload, both pages render
+
+**Done when:** a stranger can answer "which hosts and users were targeted, with which techniques, and when?" from one page. ✅ 107 tests passing.

@@ -155,6 +155,25 @@ regex)`. Adding a detection is a one-line change with tests next to it.
 must not. Real data alone would never have shown the `\b` bug, because the
 encoded-PowerShell rule still matched through another alternative.
 
+## Dashboard design decisions (Phase 5)
+
+**The SOC page reads gold only.** Its queries live in `dashboard/soc_queries.py`, and a
+test fails if any of them mentions `bronze.` or `silver.`. That's why
+`mart_event_volume` exists: the timeline needs every event, and gold had none at
+event level.
+
+**Filters are parameters, never SQL text.** Technique and host choices travel as
+`= ANY(%(…)s)` arrays. The search box is bound with `ILIKE`, with `%`, `_` and `\`
+escaped, so it matches literally. A test sends `'; DROP TABLE …` through it.
+
+**Read-only by construction.** The dashboard connects as `lakehouse_dashboard`
+(SELECT only, read-only sessions, 15 s timeout) and also marks every session
+read-only in code.
+
+**Recordings aligned to their start.** The seven recordings were captured weeks
+apart and last 1–3 minutes each, so an absolute time axis would be almost all
+empty space. Aligning each to its own start makes the bursts comparable.
+
 ## Where it runs
 
 The same code runs against a local Docker Postgres or a free-tier Amazon RDS
