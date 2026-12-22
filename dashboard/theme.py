@@ -39,7 +39,10 @@ pio.templates["soc"] = go.layout.Template(
         colorway=SERIES,
         margin=dict(l=16, r=56, t=20, b=40),
         xaxis=dict(gridcolor=GRID, zeroline=False, linecolor=BORDER, tickfont=dict(color=TEXT_2)),
-        yaxis=dict(gridcolor=GRID, zeroline=False, linecolor=BORDER, tickfont=dict(color=TEXT_2)),
+        # Non-breaking spaces keep long category labels off the card's left edge
+        # (automargin sizes the margin to the label, spaces included).
+        yaxis=dict(gridcolor=GRID, zeroline=False, linecolor=BORDER, tickfont=dict(color=TEXT_2),
+                   tickprefix="\u00a0\u00a0\u00a0"),
         hoverlabel=dict(bgcolor=SURFACE_2, bordercolor=BORDER, font=dict(family=FONT, color=TEXT)),
         legend=dict(font=dict(color=TEXT_2), bgcolor="rgba(0,0,0,0)"),
         bargap=0.35,
@@ -100,7 +103,7 @@ section[data-testid="stSidebar"] {{ background: {SURFACE}; border-right: 1px sol
 .badge.next {{ background:rgba(154,163,181,.1); color:{TEXT_2}; border:1px solid {BORDER}; }}
 
 /* event tiles */
-.evt {{ background:{SURFACE}; border:1px solid {BORDER}; border-radius:12px; padding:12px 14px; min-height:172px; }}
+.evt {{ background:{SURFACE}; border:1px solid {BORDER}; border-radius:12px; padding:12px 14px; min-height:188px; }}
 .evt .id {{ font-family:{MONO}; font-size:.78rem; color:{ACCENT}; background:rgba(51,140,237,.12);
   padding:2px 8px; border-radius:6px; display:inline-block; }}
 .evt .src {{ float:right; font-size:.7rem; color:{TEXT_2}; text-transform:uppercase; letter-spacing:.06em; margin-top:3px; }}
@@ -139,6 +142,19 @@ section[data-testid="stSidebar"] {{ background: {SURFACE}; border-right: 1px sol
 .alert .when {{ color:{TEXT_2}; font-size:.8rem; margin-left:auto; font-family:{MONO}; }}
 .alert .body {{ color:{TEXT_2}; font-size:.86rem; margin-top:6px; line-height:1.5; }}
 .alert .body b {{ color:{TEXT}; }}
+/* suspicious-command list: every command line shown in full, wrapped */
+.cmds {{ border:1px solid {BORDER}; border-radius:12px; overflow:hidden; background:{SURFACE}; margin-bottom:14px; }}
+.cmd {{ padding:10px 14px; border-top:1px solid {BORDER}; border-left:3px solid var(--sev); }}
+.cmd:first-child {{ border-top:none; }}
+.cmd .m {{ display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; font-size:.8rem; color:{TEXT_2}; }}
+.cmd .m b {{ color:{TEXT}; font-weight:600; }}
+.cmd .sv {{ font-size:.68rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--sev);
+  border:1px solid var(--sev); border-radius:999px; padding:1px 8px; }}
+.cmd .r {{ margin-left:auto; font-family:{MONO}; font-size:.74rem; color:{TEXT}; background:{SURFACE_2};
+  border:1px solid {BORDER}; border-radius:6px; padding:1px 7px; }}
+.cmd code {{ display:block; margin-top:6px; font-family:{MONO}; font-size:.78rem; color:{TEXT}; background:{BG};
+  border-radius:8px; padding:7px 10px; white-space:pre-wrap; word-break:break-all; line-height:1.45; }}
+.cmd code .more {{ color:{TEXT_2}; font-style:italic; }}
 .chip {{ display:inline-block; font-family:{MONO}; font-size:.74rem; color:{TEXT}; background:{SURFACE_2};
   border:1px solid {BORDER}; border-radius:6px; padding:1px 7px; margin:4px 4px 0 0; }}
 .tech-row {{ display:grid; grid-template-columns: 58px 1fr auto; gap:12px; align-items:center; padding:9px 0;
@@ -152,7 +168,7 @@ section[data-testid="stSidebar"] {{ background: {SURFACE}; border-right: 1px sol
 .det.no {{ background:rgba(251,179,21,.12); color:{STATUS['warning']}; border:1px solid rgba(251,179,21,.4); }}
 
 div[data-testid="stPlotlyChart"] {{ background:{SURFACE}; border:1px solid {BORDER}; border-radius:14px; padding:0; overflow:hidden; }}
-div[data-testid="stDataFrame"] {{ border:1px solid {BORDER}; border-radius:12px; overflow:hidden; }}
+div[data-testid="stDataFrame"] {{ border:1px solid {BORDER}; border-radius:12px; overflow:hidden; box-sizing:border-box; max-width:100%; }}
 .footer {{ color:{TEXT_2}; font-size:.8rem; text-align:center; margin-top: 36px; }}
 .footer a {{ color:{ACCENT}; text-decoration:none; }}
 </style>

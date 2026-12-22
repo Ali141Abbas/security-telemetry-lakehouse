@@ -120,6 +120,33 @@ def failed_logon_bursts(techniques: list[str], hosts: list[int]) -> pd.DataFrame
     )
 
 
+def burst_attempts(techniques: list[str], hosts: list[int]) -> pd.DataFrame:
+    """Each failed logon inside a burst, with its offset from the burst start."""
+    return query(
+        f"""
+        WITH b AS (SELECT * FROM gold.mart_failed_logon_bursts WHERE {FILTER})
+        SELECT b.burst_id,
+               round(extract(epoch FROM f.event_time - b.window_start) * 1000)::int AS offset_ms,
+               u.account_name, f.logon_type_name,
+               CASE f.failure_sub_status
+                    WHEN '0xc000006a' THEN 'wrong password'
+                    WHEN '0xc0000064' THEN 'no such user'
+                    WHEN '0xc0000234' THEN 'account locked'
+                    WHEN '0xc0000072' THEN 'account disabled'
+                    ELSE coalesce(f.failure_sub_status, f.failure_status) END     AS reason
+        FROM b
+        JOIN gold.fct_logons f
+          ON NOT f.is_success
+         AND f.event_time BETWEEN b.window_start AND b.window_end
+         AND ((b.source_type = 'host' AND f.host_id = b.host_id AND f.source_ip IS NULL)
+              OR (b.source_type = 'ip' AND host(f.source_ip) = b.source_key))
+        JOIN gold.dim_users u ON u.user_id = f.user_id
+        ORDER BY b.burst_id, f.event_time
+        """,
+        _p(techniques, hosts),
+    )
+
+
 def suspicious_commands(techniques: list[str], hosts: list[int], search: str = "",
                         severities: list[str] | None = None) -> pd.DataFrame:
     # The search box is user input: it is passed as a bound parameter and used

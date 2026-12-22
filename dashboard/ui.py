@@ -27,3 +27,21 @@ def hero(title: str, subtitle: str, pills: list[tuple[str | None, str]]) -> None
     </div>
     <div style="margin:10px 0 4px">{pill_html}</div>
     """)
+
+
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def safe_csv(df) -> bytes:
+    """CSV for download, safe to open in a spreadsheet.
+
+    Attack data is attacker-controlled: a command line starting with "=", "+",
+    "-" or "@" would run as a formula in Excel (CSV injection). Such cells get a
+    leading apostrophe, which spreadsheets show as text.
+    """
+    out = df.copy()
+    for col in out.columns:
+        if out[col].dtype == object or str(out[col].dtype) in ("str", "string"):
+            out[col] = out[col].map(
+                lambda v: "'" + v if isinstance(v, str) and v.startswith(_FORMULA_START) else v)
+    return out.to_csv(index=False).encode()

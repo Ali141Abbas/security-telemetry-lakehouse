@@ -37,16 +37,17 @@ if catalog.empty:
 
 catalog["label"] = catalog.apply(lambda r: f"{r.technique_id} · {r.title}", axis=1)
 
-# --------------------------------------------------------------------------- sidebar
-with st.sidebar:
-    chosen = st.multiselect(
-        "Attack datasets",
-        options=catalog["dataset_id"].tolist(),
-        default=catalog["dataset_id"].tolist(),
-        format_func=dict(zip(catalog.dataset_id, catalog.label)).get,
-        help="Every view on the page updates with this filter.",
-    )
+short = {r.dataset_id: f"{r.technique_id} · {r.title[:38] + '…' if len(r.title) > 39 else r.title}"
+         for r in catalog.itertuples()}
 
+hero("Data pipeline", "How 51k raw Windows events become clean, tested tables: bronze → silver → gold.",
+     [("dot", "Bronze, silver + gold live"), (None, "Simulated attacks · OTRF"),
+      (None, f"{len(catalog)} attack datasets")])
+
+chosen = st.multiselect(
+    "Attack datasets", options=catalog["dataset_id"].tolist(), default=catalog["dataset_id"].tolist(),
+    format_func=short.get, placeholder="All datasets", help="Every view on this page updates with this filter.",
+)
 ids = chosen or catalog["dataset_id"].tolist()
 sel = catalog[catalog.dataset_id.isin(ids)]
 
@@ -59,9 +60,6 @@ marts = gold is not None and cached(q.marts_ready)()
 phase = 4 if marts else 3 if gold is not None else 2 if silver is not None else 1
 
 
-hero("Data pipeline", "How 51k raw Windows events become clean, tested tables: bronze → silver → gold.",
-     [("dot", "Bronze, silver + gold live"), (None, "Phase 5 of 7"), (None, f"{len(sel)} of {len(catalog)} datasets")])
-
 # --------------------------------------------------------------------------- pipeline
 total_ms = int(audit["duration_ms"].sum()) if not audit.empty else 0
 html(section("Medallion pipeline", "raw data lands untouched, then is cleaned and modeled"))
@@ -70,14 +68,14 @@ if silver is not None:
     silver_badge, silver_cls = '<span class="badge live">LIVE</span>', "stage"
     silver_meta = f"4 tables · {fmt_int(silver_rows)} rows"
 else:
-    silver_badge, silver_cls = '<span class="badge next">PHASE 2</span>', "stage pending"
+    silver_badge, silver_cls = '<span class="badge next">NOT BUILT</span>', "stage pending"
     silver_meta = "4 staging tables"
 if gold is not None:
     gold_badge, gold_cls = '<span class="badge live">LIVE</span>', "stage"
-    gold_meta = "3 dims · 2 facts · 4 marts" if marts else "3 dims · 2 facts · marts next"
+    gold_meta = "9 tables · star schema" if marts else "5 tables · star schema"
 else:
-    gold_badge, gold_cls = '<span class="badge next">PHASES 3–4</span>', "stage pending"
-    gold_meta = "8 tables"
+    gold_badge, gold_cls = '<span class="badge next">NOT BUILT</span>', "stage pending"
+    gold_meta = "9 tables"
 html(f"""
 <div class="pipeline">
   <div class="stage" style="--c:{ACCENT}">

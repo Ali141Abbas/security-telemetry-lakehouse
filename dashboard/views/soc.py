@@ -19,7 +19,7 @@ from dashboard.theme import (
     ACCENT, BORDER, LAYER, SEQUENTIAL, SERIES, SEVERITY, SEVERITY_ICON, STATUS, SURFACE, TEXT_2, esc, fmt_int,
     kpi, section,
 )
-from dashboard.ui import cached, hero, html
+from dashboard.ui import cached, hero, html, safe_csv
 from ingestion.db import InsecureConnectionError
 
 CHART = {"displayModeBar": False}
@@ -40,7 +40,7 @@ host_label = {r.host_id: r.host_name + (" (DC)" if r.is_domain_controller else "
 hero("SOC overview",
      "Which hosts and users were targeted, what techniques were used, and when?",
      [("dot", "Reading gold only"), (None, f"{len(tech_opts)} ATT&CK techniques · {len(host_opts)} hosts"),
-      (None, "Phase 5 of 7")])
+      (None, "Simulated attacks · OTRF")])
 
 f1, f2 = st.columns([1.4, 1])
 with f1:
@@ -60,7 +60,7 @@ cards = [
     ("Hosts", fmt_int(h.hosts), "with activity", SERIES[2]),
     ("Accounts", fmt_int(h.users), "logons + processes", SERIES[6]),
     ("Techniques", fmt_int(h.techniques), "MITRE ATT&CK", SERIES[3]),
-    ("Flagged", fmt_int(h.suspicious), f"commands · {fmt_int(h.critical)} critical", STATUS["critical"]),
+    ("Flagged", fmt_int(h.suspicious), f"{fmt_int(h.critical)} critical", STATUS["critical"]),
     ("Logon bursts", fmt_int(h.bursts), f"{fmt_int(h.failed_logons)} failed logons", STATUS["serious"]),
 ]
 for col, (label, value, sub, color) in zip(st.columns(6), cards):
@@ -149,7 +149,6 @@ with left:
         label = "Password spray" if b.pattern == "password_spray" else "Brute force"
         src = (f"host <b>{esc(b.source_key)}</b> (local logons carry no source IP)" if b.source_type == "host"
                else f"IP <b>{esc(b.source_key)}</b>")
-        chips = "".join(f'<span class="chip">{esc(u)}</span>' for u in (b.targeted_users or "").split(", "))
         outcome = ("A targeted account <b>logged on successfully</b> within the hour." if b.followed_by_success
                    else "No targeted account logged on successfully afterwards.")
         html(f"""<div class="alert" style="--sev:{sev}">
@@ -157,17 +156,17 @@ with left:
         <span class="ttl">{fmt_int(b.failed_attempts)} failed logons · {fmt_int(b.distinct_users)} accounts</span>
         <span class="when">{b.window_start:%Y-%m-%d %H:%M:%S} UTC</span></div>
         <div class="body">From {src} in <b>{float(b.duration_seconds) * 1000:.0f} ms</b> · {esc(b.technique_id)} ·
-        {outcome}<br>{chips}</div></div>""")
+        {outcome}</div></div>""")
     if not bursts.empty:
+        attempts = cached(sq.burst_attempts)(T, H)
         st.dataframe(
-            bursts[["source_key", "window_start", "failed_attempts", "distinct_users", "pattern"]],
-            hide_index=True, width="stretch",
+            attempts.drop(columns=["burst_id"]).assign(offset_ms=lambda d: d.offset_ms.map(lambda v: f"+{v} ms")),
+            hide_index=True, width="stretch", height=min(388, 38 + 35 * max(len(attempts), 1)),
             column_config={
-                "source_key": "Source (IP or host)",
-                "window_start": st.column_config.DatetimeColumn("Window start (UTC)", format="YYYY-MM-DD HH:mm:ss.SSS"),
-                "failed_attempts": st.column_config.NumberColumn("Failures", format="%d"),
-                "distinct_users": st.column_config.NumberColumn("Accounts", format="%d"),
-                "pattern": "Pattern",
+                "offset_ms": st.column_config.TextColumn("After start", width=90),
+                "account_name": st.column_config.TextColumn("Account", width=150),
+                "logon_type_name": st.column_config.TextColumn("Logon type", width=95),
+                "reason": st.column_config.TextColumn("Failure reason"),
             },
         )
 with right:
@@ -187,6 +186,9 @@ with right:
     )
 
 # --------------------------------------------------------------------------- 5. suspicious commands
+RULE_HELP = ("SC01 encoded PowerShell · SC02 hidden PowerShell · SC03 LOLBin download · SC04 LSASS dump · "
+             "SC05 account created · SC06 WMIC remote exec · SC07 script host · SC08 offensive tool · "
+             "SC09 WMI-spawned shell")
 html(section("Suspicious commands", "process starts matching a detection rule; search and filter by severity"))
 c1, c2 = st.columns([2, 1])
 with c1:
@@ -198,21 +200,26 @@ with c2:
                         label_visibility="collapsed")
 sus = cached(sq.suspicious_commands)(T, H, search.strip(), sev_pick or ["critical", "high", "medium"])
 st.caption(f"{fmt_int(len(sus))} flagged process starts")
-view = sus.assign(severity=sus.severity.map(lambda s: f"{SEVERITY_ICON.get(s, '')} {s}"))
-st.dataframe(
-    view[["severity", "host", "account", "rules", "command_line", "lineage", "event_time", "technique_id"]],
-    hide_index=True, width="stretch", height=min(460, 38 + 35 * max(len(view), 2)),
-    column_config={
-        "severity": st.column_config.TextColumn("Severity", width=95),
-        "event_time": st.column_config.DatetimeColumn("Time (UTC)", format="YYYY-MM-DD HH:mm:ss", width=150),
-        "host": st.column_config.TextColumn("Host", width=105),
-        "account": st.column_config.TextColumn("Account", width=150),
-        "lineage": st.column_config.TextColumn("Parent > process", width=190),
-        "rules": st.column_config.TextColumn("Rules", width=90,
-            help="SC01 encoded PowerShell · SC02 hidden PowerShell · SC03 LOLBin download · SC04 LSASS dump · "
-                 "SC05 account created · SC06 WMIC remote exec · SC07 script host · SC08 offensive tool · "
-                 "SC09 WMI-spawned shell"),
-        "technique_id": st.column_config.TextColumn("Dataset", width=70),
-        "command_line": st.column_config.TextColumn("Command line", width=480),
-    },
-)
+CMD_SHOWN = 260  # encoded PowerShell runs to thousands of characters; the CSV has them all
+
+
+def shown_command(cmd: str) -> str:
+    text = esc(cmd[:CMD_SHOWN]).replace("\n", "&#10;")
+    if len(cmd) > CMD_SHOWN:
+        text += f'<span class="more"> … +{len(cmd) - CMD_SHOWN:,} more characters</span>'
+    return text
+
+
+if sus.empty:
+    st.info("No flagged commands match this filter.")
+else:
+    rows = "".join(
+        f'''<div class="cmd" style="--sev:{SEVERITY.get(r.severity, SEVERITY["low"])}">
+        <div class="m"><span class="sv">{esc(r.severity)}</span><span>{r.event_time:%Y-%m-%d %H:%M:%S} UTC</span>
+        <span><b>{esc(r.host)}</b></span><span>{esc(r.account)}</span><span>{esc(r.lineage)}</span>
+        <span class="r" title="{esc(RULE_HELP)}">{esc(r.rules)}</span></div>
+        <code>{shown_command(r.command_line)}</code></div>'''
+        for r in sus.itertuples())
+    html(f'<div class="cmds">{rows}</div>')
+    st.download_button("Download as CSV", safe_csv(sus), "suspicious_commands.csv",
+                       "text/csv", icon=":material/download:")

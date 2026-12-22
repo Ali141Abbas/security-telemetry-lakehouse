@@ -91,3 +91,22 @@ def test_pages_render_without_errors(conn, page):
     at.run()
     assert not at.exception, at.exception
     assert not at.error, [e.value for e in at.error]
+
+
+# ------------------------------------------------------------------ untrusted text in the UI
+def test_csv_download_neutralises_spreadsheet_formulas():
+    import pandas as pd
+    from dashboard.ui import safe_csv
+    df = pd.DataFrame({"command_line": ["=cmd|' /C calc'!A0", "+1+1", "-enc AAAA", "@SUM(1)", "net user", None],
+                       "n": [1, 2, 3, 4, 5, 6]})
+    lines = safe_csv(df).decode().splitlines()[1:]
+    assert lines[0].startswith("'=cmd") and lines[1].startswith("'+1+1") and lines[2].startswith("'-enc")
+    assert lines[3].startswith("'@SUM") and lines[4].startswith("net user")
+
+
+def test_command_lines_are_html_escaped_on_the_soc_page():
+    # The page renders command lines inside raw HTML; every value must go through esc().
+    src = (REPO_ROOT / "dashboard/views/soc.py").read_text()
+    assert "esc(cmd[:CMD_SHOWN])" in src
+    for field in ("r.severity", "r.host", "r.account", "r.lineage", "r.rules"):
+        assert f"{{esc({field})}}" in src, field
