@@ -12,7 +12,7 @@ that pass, and small commits.
 | 4 | **Detection marts** | `mart_failed_logon_bursts` (window functions), `mart_suspicious_commands`, `mart_technique_summary`; 25+ checks passing | ✅ Done |
 | 5 | **SOC dashboard** | Five views from the brief reading only gold, one global host and technique filter | ✅ Done |
 | 6 | **One command, CI and AWS** | `run_all.py`, GitHub Actions against a throwaway Postgres, Amazon RDS free-tier guide | ✅ Done |
-| 7 | **Showcase** | Final screenshots, real numbers, resume bullet, interview prep, write-up | ⏳ Next |
+| 7 | **Showcase** | Real numbers, security summary, lessons learned, fresh-clone test | ✅ Done |
 
 ## Phase 1 checklist
 
@@ -97,3 +97,12 @@ that pass, and small commits.
 - [x] [Amazon RDS guide](aws-rds.md): free-plan instance, your-IP-only security group, `verify-full` TLS, encryption at rest, least-privilege roles, budget alert and clean-up
 
 **Done when:** a fresh clone rebuilds and tests itself with one command, and CI proves it on every push. ✅
+
+## Phase 7 checklist
+
+- [x] Real numbers in the README: events, build times, rows per table, checks passing
+- [x] Security by design, lessons learned and next steps sections
+- [x] Fresh-clone test: a new database built from the README instructions alone
+- [x] Final security review of the whole repository
+
+**Done when:** a stranger could run it from the README alone. ✅

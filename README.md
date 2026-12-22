@@ -159,14 +159,15 @@ Done in 1.5s
 free-plan instance reachable only from your IP, verified TLS, encryption at rest, least-privilege roles
 and clean-up: [docs/aws-rds.md](docs/aws-rds.md).
 
-## Results so far
+## Results
 
 | Metric | Value |
 |---|---|
 | Events loaded into bronze | **51,320** |
 | Attack datasets / ATT&CK techniques | **7 / 6** |
 | Bronze load time (COPY, 7 files) | **≈ 4 s** |
-| Silver + gold build time (12 models) | **≈ 1.4 s** |
+| Silver + gold build time (13 models) | **≈ 1.6 s** |
+| Full rebuild and every test, one command | **≈ 14 s** |
 | Silver rows: logons / process events / connections | **103 / 129 / 328** |
 | Gold: hosts / accounts / techniques | **4 / 19 / 6** |
 | Gold: logon attempts / process executions (de-duplicated) | **103 / 77** |
@@ -176,6 +177,7 @@ and clean-up: [docs/aws-rds.md](docs/aws-rds.md).
 | Malformed lines rejected | **0** |
 | Re-load duplicates | **0** (verified by test) |
 | Tests passing (loader, runners, 51 data-quality, detection rules, dashboard, security) | **112** |
+| CI | rebuilds and tests on every push, plus a weekly dependency audit |
 
 ## Data model
 
@@ -296,7 +298,40 @@ security-telemetry-lakehouse/
 └── Makefile                  # shortcuts
 ```
 
-## Roadmap
+## Security by design
+
+A security analytics project shouldn't be the weakest system on the network.
+Every component was built with that in mind, and the controls are tested, not
+just written down. Full threat model: [SECURITY.md](SECURITY.md).
+
+| Layer | Control |
+|---|---|
+| Ingestion | HTTPS-only host allowlist, SHA-256 pin per dataset, size caps and zip-bomb checks, archives read in memory (no zip-slip) |
+| Database | Pipeline role is not a superuser; the dashboard uses a read-only role with a 15 s statement timeout; passwords only in a git-ignored `.env` |
+| Network | Remote databases require TLS (`verify-full` on RDS); local Postgres and the dashboard listen on `127.0.0.1` only |
+| Dashboard | Every query parameterised, search input escaped, no error details or third-party requests in the browser |
+| CI | Read-only token, actions pinned to commit SHAs, per-run passwords, `pip-audit` on every push and weekly |
+
+## What I learned
+
+- **Profile before you transform.** Every bug that mattered (two timestamp
+  fields, six spellings of four hosts, DNS vs NetBIOS domains, events logged
+  twice) was in the data, not the code. Looking at bronze first saved me from
+  shipping wrong numbers.
+- **Decide the grain first.** "One row per logon attempt" or "one row per
+  process start" settles most modelling arguments before they start, and it's
+  what made the 4688/Sysmon double count obvious.
+- **Tests find the bugs you don't expect.** Must-not-match test cases exposed
+  that `\b` means backspace in PostgreSQL regex. Two rules had matched nothing,
+  and the build was green.
+- **Detections need context.** The password spray had no source IP because it
+  ran locally. A detector keyed only on IP would have missed the one attack in
+  the data.
+- **Security is a property of every component.** Least privilege, TLS and
+  pinned inputs cost little when designed in from the start and a lot when
+  bolted on later.
+
+## Built in seven phases
 
 | Phase | Focus | Status |
 |:---:|---|:---:|
@@ -306,9 +341,19 @@ security-telemetry-lakehouse/
 | 4 | Detection marts (window functions, suspicious commands) | ✅ |
 | 5 | Five-view SOC dashboard on gold, plus security hardening | ✅ |
 | 6 | One-command runs, GitHub Actions CI, Amazon RDS guide | ✅ |
-| 7 | Final polish and write-up | ⏳ |
+| 7 | Showcase: results, lessons learned, final review | ✅ |
 
 Details: [docs/roadmap.md](docs/roadmap.md).
+
+## What's next
+
+Ordered by what each adds:
+
+1. **dbt.** The numbered SQL files become dbt models almost unchanged, and the pytest checks become dbt tests.
+2. **Incremental loads.** Load only new files instead of rebuilding everything.
+3. **Orchestration.** Schedule `run_all` with Airflow or Dagster.
+4. **Data lake.** Keep raw files in Amazon S3 as Parquet, with bronze as an external table.
+5. **Streaming.** Replay events through Kafka and detect bursts as they happen.
 
 ## Acknowledgements
 
