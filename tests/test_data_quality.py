@@ -156,6 +156,11 @@ MART_CHECKS: list[tuple[str, str]] = [
                  - (SELECT count(*) FROM gold.fct_logons))"""),
     ("mart_technique_summary: every simulated technique triggers at least one detection",
      "SELECT count(*) FROM gold.mart_technique_summary WHERE NOT detected"),
+    # ---------------------------------------------------------------- event volume
+    ("mart_event_volume: every silver event is counted exactly once",
+     "SELECT abs((SELECT sum(events) FROM gold.mart_event_volume) - (SELECT count(*) FROM silver.stg_events))"),
+    ("mart_event_volume: buckets sit inside a recording (0 to 1 hour)",
+     "SELECT count(*) FROM gold.mart_event_volume WHERE seconds_since_start NOT BETWEEN 0 AND 3600 OR events <= 0"),
 ]
 
 
