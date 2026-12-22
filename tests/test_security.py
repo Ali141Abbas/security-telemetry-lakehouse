@@ -113,7 +113,7 @@ def test_dashboard_listens_locally_and_hides_errors():
 
 
 def test_dashboard_makes_no_third_party_requests():
-    for path in (ROOT / "dashboard").glob("*.py"):
+    for path in (ROOT / "dashboard").rglob("*.py"):
         text = path.read_text()
         assert "fonts.googleapis" not in text and "@import url(" not in text, path
 
