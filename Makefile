@@ -29,4 +29,5 @@ test:         ## Run loader and data-quality tests
 dashboard:    ## Launch the Streamlit SOC dashboard
 	streamlit run dashboard/app.py
 
-all: download bronze build test   ## Rebuild everything from scratch
+all:          ## Rebuild everything from scratch, then run the tests
+	python -m pipeline.run_all
