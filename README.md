@@ -14,6 +14,11 @@
 ![pytest](https://img.shields.io/badge/tests-112%20passing-0aac23?logo=pytest&logoColor=white)
 ![MITRE ATT&CK](https://img.shields.io/badge/MITRE-ATT%26CK-c0392b)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![SQL](https://img.shields.io/badge/SQL-window%20functions-336791?logo=postgresql&logoColor=white)
+![Plotly](https://img.shields.io/badge/Plotly-charts-3F4F75?logo=plotly&logoColor=white)
+![pandas](https://img.shields.io/badge/pandas-150458?logo=pandas&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-CI-2088FF?logo=githubactions&logoColor=white)
 
 <img src="docs/images/soc-overview.png" alt="SOC overview: headline numbers and events over time" width="100%">
 
@@ -41,6 +46,20 @@ with SQL, test it, and present it.
 | **Security** | Least-privilege read-only dashboard role, TLS-only remote connections, pinned dataset checksums. See [SECURITY.md](SECURITY.md) |
 | **Detection** | Window-function burst detection and 9 command-line rules, mapped to MITRE ATT&CK |
 | **Dashboard** | Streamlit + Plotly: a five-view SOC page on gold and a data-pipeline page, dark theme, colorblind-safe palette |
+
+## Tech stack
+
+| Area | Tools and techniques |
+|---|---|
+| **Languages** | Python 3.11+, SQL (PostgreSQL dialect), YAML |
+| **Database** | PostgreSQL 16 (Docker locally, Amazon RDS in the cloud), psycopg 3 with `COPY` bulk loading |
+| **Data modelling** | Medallion architecture (bronze, silver, gold), star schema (dimensions and facts), grain-first design |
+| **SQL techniques** | Window functions with `RANGE` frames, gaps-and-islands, CTEs, regex matching, de-duplication across log sources |
+| **Detection** | MITRE ATT&CK mapping, password-spray and brute-force bursts, 9 command-line rules for encoded PowerShell, LSASS dumps and more |
+| **Data quality** | 51 SQL checks (completeness, uniqueness, valid values, relationships, custom rules), run with pytest |
+| **Dashboard** | Streamlit, Plotly, pandas, colorblind-safe palette |
+| **Security** | Least-privilege roles, TLS `verify-full`, SHA-256-pinned inputs, zip-bomb guards, parameterised SQL, CSV-injection guard |
+| **DevOps** | GitHub Actions CI, throwaway Postgres service, SHA-pinned actions, pip-audit, Dependabot, Docker Compose, Make |
 
 ## Architecture
 

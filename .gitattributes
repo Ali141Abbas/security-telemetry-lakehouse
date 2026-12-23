@@ -1,0 +1,6 @@
+# GitHub's language bar leaves out "data" languages such as SQL and YAML by
+# default. Half of this project's logic is SQL (silver, gold, detections), and
+# CI, Docker Compose and config are YAML, so count them.
+*.sql  linguist-detectable=true linguist-language=PLpgSQL
+*.yml  linguist-detectable=true
+*.yaml linguist-detectable=true
